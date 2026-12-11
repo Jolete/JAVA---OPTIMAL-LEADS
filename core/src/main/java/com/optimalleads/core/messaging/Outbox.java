@@ -1,0 +1,27 @@
+package com.optimalleads.core.messaging;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Component
+public class Outbox {
+    private final OutboxRepository repository;
+    private final ObjectMapper objectMapper;
+
+    public Outbox(OutboxRepository repository, ObjectMapper objectMapper) {
+        this.repository = repository;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(EventEnvelope event) {
+        try {
+            repository.save(new OutboxEvent(event.eventId(), event.aggregateId(), objectMapper.writeValueAsString(event)));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot serialize outbox event", e);
+        }
+    }
+}

@@ -1,0 +1,158 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:11433:1433"
+      - "[::1]:11433:1433"
+    volumes:
+      - sql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -Q \"SELECT 1\" -C -b > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    entrypoint: ["/opt/mssql-tools18/bin/sqlcmd"]
+    command: ["-S", "sqlserver", "-U", "sa", "-P", "${SQL_PASSWORD:?Set SQL_PASSWORD in .env}", "-C", "-b", "-i", "/init/init.sql"]
+    volumes:
+      - ./infra/init.sql:/init/init.sql:ro
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:3.8.1
+    ports:
+      - "127.0.0.1:19092:19092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:19092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list > /dev/null"]
+      interval: 10s
+      timeout: 30s
+      retries: 15
+      start_period: 60s
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:?Set RABBIT_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Set RABBIT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  chat:
+    build:
+      context: .
+      args: { SERVICE: chat }
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      kafka: { condition: service_healthy }
+    environment:
+      DATABASE_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=OptimalLeadsJavaChat;encrypt=true;trustServerCertificate=true"
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: ${SQL_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    ports: ["127.0.0.1:8101:8101"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8101/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  leads:
+    build:
+      context: .
+      args: { SERVICE: leads }
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    environment:
+      DATABASE_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=OptimalLeadsJavaLeads;encrypt=true;trustServerCertificate=true"
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: ${SQL_PASSWORD}
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: 5672
+      RABBIT_USER: ${RABBIT_USER}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+    ports: ["127.0.0.1:8102:8102"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8102/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  analytics:
+    build:
+      context: .
+      args: { SERVICE: analytics }
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=OptimalLeadsJavaAnalytics;encrypt=true;trustServerCertificate=true"
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: ${SQL_PASSWORD}
+    ports: ["127.0.0.1:8103:8103"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8103/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  saga:
+    build:
+      context: .
+      args: { SERVICE: saga }
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      kafka: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      leads: { condition: service_healthy }
+      analytics: { condition: service_healthy }
+    environment:
+      DATABASE_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=OptimalLeadsJavaSaga;encrypt=true;trustServerCertificate=true"
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: ${SQL_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: 5672
+      RABBIT_USER: ${RABBIT_USER}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+      LEADS_URL: http://leads:8102
+      ANALYTICS_URL: http://analytics:8103
+
+volumes:
+  sql_data:
+  kafka_data:
+  rabbit_data:

@@ -1,0 +1,16 @@
+server:
+  port: ${SERVER_PORT:8103}
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration/analytics
+springdoc:
+  swagger-ui:
+    path: /docs

@@ -1,0 +1,53 @@
+@host = http://localhost:8101
+@json = application/json
+@conversationId = REPLACE_WITH_CONVERSATION_ID
+
+### Health
+GET {{host}}/health
+
+### Create conversation
+POST {{host}}/conversations
+Content-Type: {{json}}
+
+{
+  "title": "Manual Java API test",
+  "correlation_id": "manual-chat-001"
+}
+
+### List conversations
+GET {{host}}/conversations
+
+### Get conversation
+GET {{host}}/conversations/{{conversationId}}
+
+### Append message
+POST {{host}}/conversations/{{conversationId}}/messages
+Content-Type: {{json}}
+
+{
+  "message": "A message added from the VS Code REST Client",
+  "correlation_id": "manual-chat-001"
+}
+
+### Update conversation
+PUT {{host}}/conversations/{{conversationId}}
+Content-Type: {{json}}
+
+{
+  "title": "Manual Java API test updated",
+  "summary": "Updated manually",
+  "messages": [
+    "First message",
+    "Second message"
+  ],
+  "correlation_id": "manual-chat-001"
+}
+
+### View pending outbox events
+GET {{host}}/outbox
+
+### Publish pending outbox events now
+POST {{host}}/outbox/flush
+
+### Delete conversation
+DELETE {{host}}/conversations/{{conversationId}}?correlation_id=manual-chat-001

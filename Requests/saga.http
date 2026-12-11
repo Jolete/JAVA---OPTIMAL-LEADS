@@ -1,0 +1,29 @@
+@hostChat = http://localhost:8101
+@hostLeads = http://localhost:8102
+@hostAnalytics = http://localhost:8103
+@json = application/json
+
+### Saga has no direct HTTP API; it consumes broker events in the background.
+### Create a conversation to start the Chat -> Kafka -> Saga -> Leads/Analytics flow.
+POST {{hostChat}}/conversations
+Content-Type: {{json}}
+
+{
+  "title": "Manual saga flow test",
+  "correlation_id": "manual-saga-001"
+}
+
+### Chat health
+GET {{hostChat}}/health
+
+### View Chat events waiting in the outbox
+GET {{hostChat}}/outbox
+
+### Publish pending Chat events now
+POST {{hostChat}}/outbox/flush
+
+### Check whether the Saga created a lead (may take a few seconds)
+GET {{hostLeads}}/leads
+
+### Check the Analytics projection (may take a few seconds)
+GET {{hostAnalytics}}/snapshot

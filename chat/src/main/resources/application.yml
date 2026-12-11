@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:8101}
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration/common,classpath:db/migration/chat
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+optimalleads:
+  chat:
+    topic: ${CHAT_TOPIC:java-optimalleads-chat}
+springdoc:
+  swagger-ui:
+    path: /docs

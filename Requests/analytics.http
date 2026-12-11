@@ -1,0 +1,47 @@
+@host = http://localhost:8103
+@json = application/json
+@conversationEventId = {{$guid}}
+@leadEventId = {{$guid}}
+
+### Health
+GET {{host}}/health
+
+### View analytics snapshot
+GET {{host}}/snapshot
+
+### Ingest a ConversationCreated event
+POST {{host}}/ingest
+Content-Type: {{json}}
+
+{
+  "event_id": "{{conversationEventId}}",
+  "aggregate_id": "manual-conversation-001",
+  "event_name": "ConversationCreated",
+  "event_kind": "domain",
+  "correlation_id": "manual-chat-001",
+  "causation_id": null,
+  "occurred_at": "2026-01-01T00:00:00Z",
+  "payload": {
+    "conversation_id": "manual-conversation-001",
+    "title": "Manual Java API test"
+  }
+}
+
+### Ingest a LeadCreated event
+POST {{host}}/ingest
+Content-Type: {{json}}
+
+{
+  "event_id": "{{leadEventId}}",
+  "aggregate_id": "manual-lead-001",
+  "event_name": "LeadCreated",
+  "event_kind": "domain",
+  "correlation_id": "manual-lead-001",
+  "causation_id": null,
+  "occurred_at": "2026-01-01T00:00:00Z",
+  "payload": {
+    "lead_id": "manual-lead-001",
+    "name": "Manual Java API test lead"
+  }
+}
+

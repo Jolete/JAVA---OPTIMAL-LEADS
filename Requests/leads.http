@@ -1,0 +1,67 @@
+@host = http://localhost:8102
+@json = application/json
+@leadId = REPLACE_WITH_LEAD_ID
+@conversationId = REPLACE_WITH_CONVERSATION_ID
+
+### Health
+GET {{host}}/health
+
+### Create lead
+POST {{host}}/leads
+Content-Type: {{json}}
+
+{
+  "name": "Manual Java API test lead",
+  "correlation_id": "manual-lead-001"
+}
+
+### Create lead from a conversation
+POST {{host}}/internal/leads/from-conversation
+Content-Type: {{json}}
+
+{
+  "conversation_id": "{{conversationId}}",
+  "title": "Manual Java API test",
+  "correlation_id": "manual-chat-001"
+}
+
+### List leads
+GET {{host}}/leads
+
+### Filter leads
+GET {{host}}/leads?stage=new
+
+### Get lead
+GET {{host}}/leads/{{leadId}}
+
+### Change lead stage
+POST {{host}}/leads/{{leadId}}/stage
+Content-Type: {{json}}
+
+{
+  "stage": "contacted",
+  "correlation_id": "manual-lead-001"
+}
+
+### Update lead
+PUT {{host}}/leads/{{leadId}}
+Content-Type: {{json}}
+
+{
+  "name": "Manual Java API test lead updated",
+  "stage": "qualified",
+  "notes": [
+    "First note",
+    "Second note"
+  ],
+  "correlation_id": "manual-lead-001"
+}
+
+### View pending outbox events
+GET {{host}}/outbox
+
+### Publish pending outbox events now
+POST {{host}}/outbox/flush
+
+### Delete lead
+DELETE {{host}}/leads/{{leadId}}?correlation_id=manual-lead-001
