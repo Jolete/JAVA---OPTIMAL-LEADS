@@ -1,8 +1,8 @@
 package com.optimalleads.chat;
 
 import com.optimalleads.chat.infrastructure.persistence.conversation.entity.ConversationEntity;
-import com.optimalleads.core.messaging.OutboxEvent;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxEvent;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.domain.EntityScan;

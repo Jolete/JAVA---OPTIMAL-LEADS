@@ -1,12 +1,17 @@
-package com.optimalleads.core.messaging;
+package com.optimalleads.core.messaging.persistence;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.optimalleads.core.application.port.EventOutbox;
+import com.optimalleads.core.messaging.EventEnvelope;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Serializes events and stores them in the outbox using the existing transaction.
+ * The event is committed or rolled back together with the business change.
+ */
 @Component
 public class Outbox implements EventOutbox {
     private final OutboxRepository repository;

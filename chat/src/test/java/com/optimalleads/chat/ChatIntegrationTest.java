@@ -29,12 +29,12 @@ import com.optimalleads.chat.application.command.conversation.AppendConversation
 import com.optimalleads.chat.application.command.conversation.DeleteConversationCommand;
 import com.optimalleads.chat.infrastructure.messaging.kafka.publisher.KafkaOutboxPublisher;
 import com.optimalleads.chat.infrastructure.persistence.conversation.entity.ConversationEntity;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import com.optimalleads.core.messaging.OutboxDispatcher;
-import com.optimalleads.core.messaging.MessagePublisher;
+import com.optimalleads.core.messaging.port.MessagePublisher;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.query.QuerySpecification;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;

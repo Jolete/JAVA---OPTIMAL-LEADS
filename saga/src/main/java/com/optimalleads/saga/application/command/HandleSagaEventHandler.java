@@ -2,7 +2,7 @@ package com.optimalleads.saga.application.command;
 
 import an.awesome.pipelinr.Command;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.messaging.EventEnvelope;
 import com.optimalleads.saga.application.port.SagaGateway;

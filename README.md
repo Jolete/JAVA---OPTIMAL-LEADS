@@ -83,8 +83,9 @@ El broker se selecciona amb `CHAT_MESSAGING_PROVIDER`:
 No deseu credencials als fitxers versionats. L'outbox reintenta els events
 pendents; l'entrega es com a minim una vegada, no exactament una vegada.
 La deduplicacio amb `event_id` continua sent responsabilitat del consumidor.
-Chat reclama cada event amb una actualitzacio condicional transaccional;
-la prova de concurrencia actual utilitza H2, no SQL Server ni processos SQLite.
+Chat i Leads reclamen cada event amb una actualitzacio condicional transaccional;
+les proves de concurrencia utilitzen H2. La de Leads tambe s'ha executat amb
+SQL Server 2022 aillat i un publicador simulat; no s'han verificat processos SQLite.
 Azure Service Bus rep l'`event_id` com a `messageId`; la deduplicacio del
 broker nomes s'aplica si esta habilitada a la cua.
 

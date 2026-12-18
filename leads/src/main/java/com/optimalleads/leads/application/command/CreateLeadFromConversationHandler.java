@@ -2,10 +2,10 @@ package com.optimalleads.leads.application.command;
 
 import an.awesome.pipelinr.Command;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.port.AggregateRepository;
+import com.optimalleads.core.application.port.EventOutbox;
 import com.optimalleads.core.messaging.EventEnvelope;
-import com.optimalleads.core.messaging.Outbox;
 import com.optimalleads.leads.domain.lead.Lead;
 import com.optimalleads.leads.domain.lead.LeadId;
 import io.vavr.control.Either;
@@ -17,11 +17,11 @@ import org.springframework.stereotype.Component;
 public class CreateLeadFromConversationHandler
         implements Command.Handler<CreateLeadFromConversationCommand, Either<List<AppError>, Lead>> {
     private final AggregateRepository<Lead, LeadId> leads;
-    private final Outbox outbox;
+    private final EventOutbox outbox;
     private final UnitOfWork unitOfWork;
 
     public CreateLeadFromConversationHandler(
-            AggregateRepository<Lead, LeadId> leads, Outbox outbox, UnitOfWork unitOfWork) {
+            AggregateRepository<Lead, LeadId> leads, EventOutbox outbox, UnitOfWork unitOfWork) {
         this.leads = leads;
         this.outbox = outbox;
         this.unitOfWork = unitOfWork;

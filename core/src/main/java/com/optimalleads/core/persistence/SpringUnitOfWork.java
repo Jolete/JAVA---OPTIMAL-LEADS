@@ -1,6 +1,6 @@
 package com.optimalleads.core.persistence;
 
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.AppError;
 import io.vavr.control.Either;
 import java.util.List;

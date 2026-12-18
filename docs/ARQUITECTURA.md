@@ -60,15 +60,16 @@ Tots els ports publicats es lliguen a `127.0.0.1`, no a totes les interfícies.
 La publicacio es **com a minim una vegada**: si es publica i cau el proces
 abans de marcar l'outbox, es pot tornar a publicar. Analytics deduplica per
 identificador d'event; la creacio de lead des d'una conversa utilitza un
-identificador deterministic per poder repetir la peticio. A Chat, cada
+identificador deterministic per poder repetir la peticio. A Chat i Leads, cada
 dispatcher reclama l'event amb una actualitzacio condicional dins de la
 mateixa transaccio que el marca com a publicat. Una altra instancia no pot
 reclamar el mateix event mentre aquesta transaccio es confirma. Si falla la
 publicacio, la reclamacio es desfà i l'event queda pendent. Aixo no evita
 duplicats si el proces cau despres de publicar i abans de confirmar.
-La concurrencia s'ha comprovat amb H2; encara cal verificar-la amb SQL Server
-i entre processos que comparteixin SQLite. Els altres serveis mantenen el
-comportament anterior.
+La concurrencia s'ha comprovat amb H2 a Chat i Leads, i tambe amb SQL Server
+2022 aillat a Leads, amb un publicador simulat. Encara cal verificar-la entre
+processos que comparteixin SQLite. Els altres serveis mantenen el comportament
+anterior.
 
 La seleccio del broker de Chat no adapta els consumidors de Saga, que encara
 esperen els canals configurats a l'exemple. El mode en memoria no comunica
@@ -101,11 +102,13 @@ Cada modul te `pom.xml`, classe `*Application` i `application.yml`.
 
 | Modul | Fitxers i funcio |
 |---|---|
-| core/application | Commands/queries i behaviors; PipelinR fa dispatch tipat, `RequestPipeline` encadena validacio/logging, `UnitOfWork` delimita transaccions. |
+| core/application | Commands/queries i behaviors; PipelinR fa dispatch tipat i `RequestPipeline` encadena validacio/logging. |
 | core/domain | `Entity`, `AggregateRoot`, `AggregateRootId` i `DomainEvent`: primitives de domini compartides. |
-| core/application/port | `QueryableAggregateRepository`, `WriteAggregateRepository` i `AggregateRepository`: lectura, escriptura i contracte combinat, sense dependència de JPA. |
+| core/application/port | `UnitOfWork`, `EventOutbox`, `OutboxOperations` i els contractes de repositori: transaccions, events, lectura i escriptura sense dependencia de JPA. |
 | core/persistence | `JpaEntityRepository`, `JpaAggregateRepositoryAdapter`, `AggregatePersistenceMapper`, `JpaQuerySpecifications` i `SpringUnitOfWork`: Spring Data, conversio, consultes i transaccions. |
-| core/messaging | `EventEnvelope`, `Outbox`, `OutboxEvent`, `OutboxRepository`, `OutboxDispatcher`, `MessagePublisher`: format i publicacio fiable amb reintents. |
+| core/messaging | `EventEnvelope` i `OutboxDispatcher`: format i publicacio d'events amb reintents. |
+| core/messaging/port | `MessagePublisher`: contracte de publicacio independent del broker. |
+| core/messaging/persistence | `Outbox`, `OutboxEvent`, `OutboxRepository` i `JpaOutboxOperations`: emmagatzematge JPA de l'outbox. |
 | core/presentation/http | `ApiExceptionHandler` i `ApiResults`: traduccio d'errors a HTTP. |
 | core/mapping | `MappingConfig`: convencions comunes de MapStruct; els mappers concrets de Chat i Leads son als seus serveis. |
 | chat | `domain.conversation.Conversation` (creacio amb `create` i rehidratacio amb `restore`), repositori generic del core, persistencia a `infrastructure.persistence.conversation`, servei i API. |

@@ -72,7 +72,18 @@ middleware des dels beans Spring. El middleware
 `RequestPipelineMiddleware` reusa `ValidationBehavior` i `LoggingBehavior`.
 Els handlers depenen de ports i `UnitOfWork`, no de HTTP. L'outbox es crida
 a traves del port `EventOutbox`, i la conversa i el seu event comparteixen
-la mateixa transaccio i base de dades.
+la mateixa transaccio i base de dades. Els handlers de Leads tambe utilitzen
+`EventOutbox`. Chat i Leads activen `optimalleads.outbox.atomic-claim`: cada
+dispatcher reclama un event amb una actualitzacio condicional dins de la
+transaccio abans de publicar-lo. Aixo evita que dues instancies el reclamin
+simultaniament, pero no evita duplicats si el proces cau despres de publicar i
+abans de confirmar. Els consumidors han de tolerar reentregues.
+`UnitOfWork` es un port d'aplicacio a `core.application.port`; el seu
+adaptador `SpringUnitOfWork` implementa les transaccions amb Spring.
+`MessagePublisher` es un port tecnic a `core.messaging.port`: el dispatcher
+no necessita coneixer Kafka ni RabbitMQ. `OutboxRepository`, en canvi, es una
+interficie Spring Data JPA i pertany a `core.messaging.persistence`, no a un
+paquet de ports independents de tecnologia.
 
 Els commands i queries dels serveis utilitzen `Either<List<AppError>, T>`.
 `ResultRequest` converteix les violacions de validacio en errors tipats sense

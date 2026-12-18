@@ -2,10 +2,10 @@ package com.optimalleads.leads.application.command;
 
 import an.awesome.pipelinr.Command;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.port.AggregateRepository;
+import com.optimalleads.core.application.port.EventOutbox;
 import com.optimalleads.core.messaging.EventEnvelope;
-import com.optimalleads.core.messaging.Outbox;
 import com.optimalleads.leads.application.query.LeadLookup;
 import com.optimalleads.leads.domain.lead.Lead;
 import com.optimalleads.leads.domain.lead.LeadId;
@@ -17,11 +17,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class UpdateLeadHandler implements Command.Handler<UpdateLeadCommand, Either<List<AppError>, Lead>> {
     private final AggregateRepository<Lead, LeadId> leads;
-    private final Outbox outbox;
+    private final EventOutbox outbox;
     private final LeadLookup lookup;
     private final UnitOfWork unitOfWork;
 
-    public UpdateLeadHandler(AggregateRepository<Lead, LeadId> leads, Outbox outbox, LeadLookup lookup,
+    public UpdateLeadHandler(AggregateRepository<Lead, LeadId> leads, EventOutbox outbox, LeadLookup lookup,
                              UnitOfWork unitOfWork) {
         this.leads = leads;
         this.outbox = outbox;

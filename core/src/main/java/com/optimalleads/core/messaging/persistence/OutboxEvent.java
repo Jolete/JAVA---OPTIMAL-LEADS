@@ -1,4 +1,4 @@
-package com.optimalleads.core.messaging;
+package com.optimalleads.core.messaging.persistence;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,6 +8,10 @@ import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+/**
+ * Persisted outbox entry containing the serialized message and publication state.
+ * A null publication timestamp identifies an event pending delivery.
+ */
 @Entity
 @Table(name = "outbox_events")
 public class OutboxEvent {

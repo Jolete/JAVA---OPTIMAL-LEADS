@@ -5,7 +5,7 @@ import com.optimalleads.analytics.domain.AnalyticsConversation;
 import com.optimalleads.analytics.domain.AnalyticsLead;
 import com.optimalleads.analytics.domain.ProcessedAnalyticsEvent;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.messaging.EventEnvelope;
 import io.vavr.control.Either;

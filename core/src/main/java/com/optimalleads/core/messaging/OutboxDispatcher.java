@@ -1,10 +1,18 @@
 package com.optimalleads.core.messaging;
 
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
+import com.optimalleads.core.messaging.persistence.OutboxEvent;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
+import com.optimalleads.core.messaging.port.MessagePublisher;
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+/**
+ * Publishes pending outbox messages. When atomic claims are enabled, concurrent
+ * dispatchers cannot claim the same entry in committed transactions.
+ * Publication remains at least once if a transaction fails after sending.
+ */
 @Component
 public class OutboxDispatcher {
     private final OutboxRepository repository;

@@ -13,7 +13,7 @@ import com.azure.messaging.servicebus.ServiceBusSenderClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.optimalleads.chat.application.command.conversation.CreateConversationCommand;
 import com.optimalleads.core.messaging.OutboxDispatcher;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;

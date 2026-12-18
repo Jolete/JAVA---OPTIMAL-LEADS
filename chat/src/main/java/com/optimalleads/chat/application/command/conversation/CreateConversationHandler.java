@@ -4,7 +4,7 @@ import an.awesome.pipelinr.Command;
 import com.optimalleads.chat.application.event.ConversationEvents;
 import com.optimalleads.chat.domain.conversation.Conversation;
 import com.optimalleads.chat.domain.conversation.valueobject.ConversationId;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.AppError;
 import com.optimalleads.core.application.port.AggregateRepository;
 import java.util.List;

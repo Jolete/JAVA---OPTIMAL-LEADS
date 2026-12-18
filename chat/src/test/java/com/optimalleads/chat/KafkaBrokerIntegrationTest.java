@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import an.awesome.pipelinr.Pipeline;
 import com.optimalleads.chat.application.command.conversation.CreateConversationCommand;
 import com.optimalleads.core.messaging.OutboxDispatcher;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;

@@ -10,6 +10,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Message describing an event and the context needed to process and trace it.
+ *
+ * @param eventId identifier used to recognize the same event on redelivery
+ * @param aggregateId identifier of the aggregate associated with the event
+ * @param eventName name describing what happened
+ * @param eventKind category of the event, such as {@code domain}
+ * @param correlationId identifier linking events in the same workflow
+ * @param causationId identifier of the event or action that caused this event
+ * @param occurredAt timestamp describing when the event occurred
+ * @param payload event-specific data
+ */
 public record EventEnvelope(
         @JsonProperty("event_id") @NotBlank @Size(max = 36) String eventId,
         @JsonProperty("aggregate_id") String aggregateId,

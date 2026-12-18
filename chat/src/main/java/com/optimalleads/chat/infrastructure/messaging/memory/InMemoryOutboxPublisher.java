@@ -1,6 +1,6 @@
 package com.optimalleads.chat.infrastructure.messaging.memory;
 
-import com.optimalleads.core.messaging.MessagePublisher;
+import com.optimalleads.core.messaging.port.MessagePublisher;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.slf4j.Logger;

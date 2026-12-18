@@ -25,6 +25,8 @@ spring:
     template:
       mandatory: true
 optimalleads:
+  outbox:
+    atomic-claim: true
   leads:
     queue: ${LEADS_QUEUE:java-optimalleads-leads}
 springdoc:

@@ -1,6 +1,6 @@
 package com.optimalleads.chat.infrastructure.messaging.kafka.publisher;
 
-import com.optimalleads.core.messaging.MessagePublisher;
+import com.optimalleads.core.messaging.port.MessagePublisher;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;

@@ -2,6 +2,11 @@ package com.optimalleads.leads;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -10,7 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import an.awesome.pipelinr.Pipeline;
 import com.optimalleads.core.application.AppError;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.OutboxDispatcher;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.application.query.PageRequest;
 import com.optimalleads.core.application.query.QuerySpecification;
@@ -31,13 +37,18 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.data.jpa.domain.Specification;
@@ -77,7 +88,9 @@ class LeadIntegrationTest {
     @Autowired AggregateRepository<Lead, LeadId> leads;
     @Autowired JpaRepositoryImplementation<LeadEntity, String> persistedLeads;
     @Autowired PlatformTransactionManager transactionManager;
-    @Autowired OutboxRepository outbox;
+    @Autowired ApplicationContext context;
+    @Autowired OutboxDispatcher dispatcher;
+    @MockitoSpyBean OutboxRepository outbox;
     @MockitoBean RabbitOutboxPublisher publisher;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
@@ -155,6 +168,31 @@ class LeadIntegrationTest {
         mvc.perform(post("/outbox/flush"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.published").value(1));
+    }
+
+    @Test
+    void configuredConcurrentDispatchersPublishEachPendingEventOnce() throws Exception {
+        commands.create("Concurrent dispatch", null, null);
+        var barrier = new CyclicBarrier(2);
+        var pending = outbox.findTop100ByPublishedAtIsNullOrderByCreatedAtAsc();
+        doAnswer(invocation -> {
+            barrier.await(20, TimeUnit.SECONDS);
+            return pending;
+        }).when(outbox).findTop100ByPublishedAtIsNullOrderByCreatedAtAsc();
+
+        var second = context.getAutowireCapableBeanFactory().createBean(OutboxDispatcher.class);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var one = executor.submit(dispatcher::flush);
+            var two = executor.submit(second::flush);
+            assertThat(one.get(30, TimeUnit.SECONDS) + two.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+            verify(publisher, times(1)).publish(anyString(), anyString());
+            reset(outbox);
+            assertThat(outbox.findTop100ByPublishedAtIsNullOrderByCreatedAtAsc()).isEmpty();
+        } finally {
+            reset(outbox);
+            executor.shutdownNow();
+        }
     }
 
     @Test

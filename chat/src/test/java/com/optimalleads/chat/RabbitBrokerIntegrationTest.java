@@ -7,7 +7,7 @@ import an.awesome.pipelinr.Pipeline;
 import com.optimalleads.chat.application.command.conversation.CreateConversationCommand;
 import com.optimalleads.chat.infrastructure.messaging.rabbitmq.RabbitOutboxPublisher;
 import com.optimalleads.core.messaging.OutboxDispatcher;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

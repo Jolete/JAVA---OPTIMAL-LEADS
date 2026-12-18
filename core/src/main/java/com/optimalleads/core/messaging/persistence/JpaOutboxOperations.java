@@ -1,6 +1,7 @@
-package com.optimalleads.core.messaging;
+package com.optimalleads.core.messaging.persistence;
 
 import com.optimalleads.core.application.port.OutboxOperations;
+import com.optimalleads.core.messaging.OutboxDispatcher;
 import java.util.List;
 import org.springframework.stereotype.Component;
 

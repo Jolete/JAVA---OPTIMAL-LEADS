@@ -9,12 +9,12 @@ import com.optimalleads.chat.application.query.conversation.GetConversationQuery
 import com.optimalleads.chat.domain.conversation.Conversation;
 import com.optimalleads.chat.domain.conversation.valueobject.ConversationId;
 import com.optimalleads.chat.infrastructure.messaging.memory.InMemoryOutboxPublisher;
-import com.optimalleads.core.application.UnitOfWork;
+import com.optimalleads.core.application.port.UnitOfWork;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.application.port.EventOutbox;
 import com.optimalleads.core.messaging.EventEnvelope;
 import com.optimalleads.core.messaging.OutboxDispatcher;
-import com.optimalleads.core.messaging.OutboxRepository;
+import com.optimalleads.core.messaging.persistence.OutboxRepository;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.Map;
