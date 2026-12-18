@@ -115,7 +115,7 @@ public class JpaAggregateRepositoryAdapter<A extends AggregateRoot<ID>, ID exten
     @Override
     public PageResult<A> findPage(QuerySpecification<A> specification, PageRequest page) {
         String idField = idAttributeName();
-        var pageable = org.springframework.data.domain.PageRequest.of(page.page(), page.size(), Sort.by(idField));
+        var pageable = pageable(page, idField);
         var results = entities.findAll(translateCriteria(specification), pageable);
         if (!specification.includes().isEmpty() && results.hasContent()) {
             var information = JpaEntityInformationSupport.getEntityInformation(entityType, entityManager);
@@ -159,7 +159,7 @@ public class JpaAggregateRepositoryAdapter<A extends AggregateRoot<ID>, ID exten
     public <P> PageResult<P> projectPage(QuerySpecification<A> specification, Class<P> projection,
                                           PageRequest page) {
         var pageable = org.springframework.data.domain.PageRequest.of(page.page(), page.size(),
-                Sort.by(idAttributeName()));
+                pageableSort(page, idAttributeName()));
         var result = entities.findBy(projectionCriteria(specification, projection),
                 query -> query.as(projection).page(pageable));
         return new PageResult<>(result.getContent(), result.getTotalElements(), page.page(), page.size());
@@ -217,6 +217,21 @@ public class JpaAggregateRepositoryAdapter<A extends AggregateRoot<ID>, ID exten
                     + entityType.getName());
         }
         return id.getName();
+    }
+
+    private org.springframework.data.domain.PageRequest pageable(PageRequest page, String idField) {
+        return org.springframework.data.domain.PageRequest.of(page.page(), page.size(), pageableSort(page, idField));
+    }
+
+    private Sort pageableSort(PageRequest page, String idField) {
+        String field = "id".equals(page.sortBy()) ? idField : mapper.queryFields().get(page.sortBy());
+        if (field == null) {
+            throw new IllegalArgumentException("Unsupported sort field: " + page.sortBy());
+        }
+        Sort.Direction direction = page.direction() == PageRequest.Direction.ASC
+                ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sort = Sort.by(direction, field);
+        return field.equals(idField) ? sort : sort.and(Sort.by(direction, idField));
     }
 
     @Override

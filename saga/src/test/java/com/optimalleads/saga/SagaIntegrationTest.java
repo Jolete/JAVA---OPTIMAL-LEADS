@@ -1,14 +1,19 @@
 package com.optimalleads.saga;
 
+import an.awesome.pipelinr.Pipeline;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.optimalleads.core.application.AppError;
 import com.optimalleads.core.messaging.EventEnvelope;
+import com.optimalleads.saga.application.command.HandleSagaEventCommand;
 import com.optimalleads.saga.application.port.SagaGateway;
-import com.optimalleads.saga.application.service.SagaOrchestrator;
+import io.vavr.control.Either;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "spring.rabbitmq.password=test"
 })
 class SagaIntegrationTest {
-    @Autowired SagaOrchestrator saga;
+    @Autowired Pipeline pipeline;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean SagaGateway gateway;
 
@@ -35,8 +40,8 @@ class SagaIntegrationTest {
     void completedEventIsNotDispatchedTwice() {
         EventEnvelope event = EventEnvelope.domain("c1", "ConversationCreated", "flow",
                 Map.of("conversation_id", "c1", "title", "Test"));
-        saga.handle(event);
-        saga.handle(event);
+        handle(event);
+        handle(event);
         assertThat(status(event)).isEqualTo("completed");
         verify(gateway).ingest(event);
         verify(gateway).createLead("c1", "Test", "flow");
@@ -48,11 +53,11 @@ class SagaIntegrationTest {
                 Map.of("conversation_id", "c2", "title", "Retry"));
         doThrow(new IllegalStateException("offline")).doNothing()
                 .when(gateway).createLead("c2", "Retry", "flow2");
-        assertThatThrownBy(() -> saga.handle(event)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> handle(event)).isInstanceOf(IllegalStateException.class);
         assertThat(status(event)).isEqualTo("failed");
         assertThat(jdbc.queryForObject("select last_error from saga_events where id = ?",
                 String.class, event.eventId())).contains("offline");
-        saga.handle(event);
+        handle(event);
         assertThat(status(event)).isEqualTo("completed");
         assertThat(jdbc.queryForObject("select last_error from saga_events where id = ?",
                 String.class, event.eventId())).isNull();
@@ -60,7 +65,24 @@ class SagaIntegrationTest {
         verify(gateway, times(2)).createLead("c2", "Retry", "flow2");
     }
 
+    @Test
+    void rejectsInvalidEnvelopeBeforeCallingOtherServices() {
+        EventEnvelope event = EventEnvelope.domain("c3", "ConversationCreated", "x".repeat(101),
+                Map.of("conversation_id", "c3", "title", "Test"));
+        assertThat(handle(event).isLeft()).isTrue();
+        EventEnvelope withoutCorrelation = new EventEnvelope(event.eventId(), event.aggregateId(), event.eventName(),
+                event.eventKind(), null, event.causationId(), event.occurredAt(), event.payload());
+        assertThat(handle(withoutCorrelation).isLeft()).isTrue();
+        verifyNoInteractions(gateway);
+        assertThat(jdbc.queryForObject("select count(*) from saga_events where id = ?",
+                Integer.class, event.eventId())).isZero();
+    }
+
     private String status(EventEnvelope event) {
         return jdbc.queryForObject("select status from saga_events where id = ?", String.class, event.eventId());
+    }
+
+    private Either<List<AppError>, Void> handle(EventEnvelope event) {
+        return pipeline.send(new HandleSagaEventCommand(event));
     }
 }

@@ -8,6 +8,9 @@ public final class SagaProgress extends AggregateRoot<SagaProgress.Id> {
     public record Id(String value) implements AggregateRootId<String> {
         public Id {
             Objects.requireNonNull(value, "value");
+            if (value.isBlank()) {
+                throw new IllegalArgumentException("Event ID cannot be blank");
+            }
         }
     }
 
@@ -18,6 +21,11 @@ public final class SagaProgress extends AggregateRoot<SagaProgress.Id> {
 
     public SagaProgress(Id id, String eventName, String correlationId, String status, String lastError) {
         super(id);
+        if (eventName == null || eventName.isBlank() || eventName.length() > 100
+                || correlationId == null || correlationId.isBlank() || correlationId.length() > 100
+                || status == null || status.isBlank() || status.length() > 50) {
+            throw new IllegalArgumentException("Invalid saga progress");
+        }
         this.eventName = eventName;
         this.correlationId = correlationId;
         this.status = status;

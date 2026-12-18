@@ -8,6 +8,9 @@ public final class AnalyticsConversation extends AggregateRoot<AnalyticsConversa
     public record Id(String value) implements AggregateRootId<String> {
         public Id {
             Objects.requireNonNull(value, "value");
+            if (value.isBlank()) {
+                throw new IllegalArgumentException("Conversation ID cannot be blank");
+            }
         }
     }
 
@@ -16,7 +19,10 @@ public final class AnalyticsConversation extends AggregateRoot<AnalyticsConversa
 
     public AnalyticsConversation(Id id, String title, int messageCount) {
         super(id);
-        this.title = title;
+        this.title = Objects.requireNonNull(title, "title");
+        if (messageCount < 0) {
+            throw new IllegalArgumentException("Message count cannot be negative");
+        }
         this.messageCount = messageCount;
     }
 

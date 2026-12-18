@@ -8,16 +8,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import an.awesome.pipelinr.Pipeline;
+import com.optimalleads.core.application.AppError;
 import com.optimalleads.core.messaging.OutboxRepository;
 import com.optimalleads.core.application.port.AggregateRepository;
 import com.optimalleads.core.application.query.PageRequest;
 import com.optimalleads.core.application.query.QuerySpecification;
 import com.optimalleads.leads.domain.lead.Lead;
 import com.optimalleads.leads.domain.lead.LeadId;
-import com.optimalleads.leads.application.service.LeadService;
+import com.optimalleads.leads.application.command.ChangeLeadStageCommand;
+import com.optimalleads.leads.application.command.CreateLeadCommand;
+import com.optimalleads.leads.application.command.DeleteLeadCommand;
+import com.optimalleads.leads.application.command.UpdateLeadCommand;
+import com.optimalleads.leads.application.query.GetLeadQuery;
+import com.optimalleads.leads.application.query.ListLeadsQuery;
 import com.optimalleads.leads.infrastructure.messaging.rabbitmq.publisher.RabbitOutboxPublisher;
 import com.optimalleads.leads.infrastructure.persistence.lead.entity.LeadEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.vavr.control.Either;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.Comparator;
 import java.util.List;
@@ -64,7 +72,8 @@ class LeadIntegrationTest {
         }
     }
 
-    @Autowired LeadService service;
+    @Autowired Pipeline pipeline;
+    LeadPipelineClient commands;
     @Autowired AggregateRepository<Lead, LeadId> leads;
     @Autowired JpaRepositoryImplementation<LeadEntity, String> persistedLeads;
     @Autowired PlatformTransactionManager transactionManager;
@@ -75,14 +84,15 @@ class LeadIntegrationTest {
 
     @BeforeEach
     void clear() {
+        commands = new LeadPipelineClient();
         outbox.deleteAll();
         persistedLeads.deleteAll();
     }
 
     @Test
     void replayOfConversationDoesNotCreateDuplicateLeadOrEvent() {
-        Lead first = service.create("Lead from conversation: Hola", "flow", "conversation-1");
-        Lead replay = service.create("Lead from conversation: Hola", "flow", "conversation-1");
+        Lead first = commands.create("Lead from conversation: Hola", "flow", "conversation-1").get();
+        Lead replay = commands.create("Lead from conversation: Hola", "flow", "conversation-1").get();
         assertThat(replay.getId()).isEqualTo(first.getId());
         assertThat(persistedLeads.count()).isEqualTo(1);
         assertThat(outbox.count()).isEqualTo(1);
@@ -119,31 +129,52 @@ class LeadIntegrationTest {
 
     @Test
     void invalidStageDoesNotChangeLeadOrCreateEvent() {
-        Lead lead = service.create("Test", null, null);
-        assertThatThrownBy(() -> service.changeStage(lead.getId().toString(), "unknown", null))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThat(service.get(lead.getId().toString()).getStage()).isEqualTo("new");
+        Lead lead = commands.create("Test", null, null).get();
+        assertThat(commands.changeStage(lead.getId().toString(), "unknown", null).isLeft()).isTrue();
+        assertThat(commands.get(lead.getId().toString()).get().getStage()).isEqualTo("new");
         assertThat(outbox.count()).isEqualTo(1);
     }
 
     @Test
+    void invalidDomainUpdateDoesNotPartiallyChangeLead() {
+        Lead lead = new Lead("Original", null);
+        lead.update("Original", null, List.of("existing"));
+        assertThatThrownBy(() -> lead.update("Changed", "invalid", List.of("new")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(lead.getName()).isEqualTo("Original");
+        assertThat(lead.getStage()).isEqualTo("new");
+        assertThat(lead.getNotes()).containsExactly("existing");
+    }
+
+    @Test
+    void outboxEndpointsRemainAvailable() throws Exception {
+        commands.create("Test", null, null);
+        mvc.perform(get("/outbox"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].event_name").value("LeadCreated"));
+        mvc.perform(post("/outbox/flush"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.published").value(1));
+    }
+
+    @Test
     void specificationsComposeFiltersAndEscapeWildcards() {
-        service.create("A% literal", null, null);
-        service.create("A_ literal", null, null);
-        service.create("A\\ literal", null, null);
-        Lead other = service.create("A different", null, null);
-        service.changeStage(other.getId().toString(), "qualified", null);
-        assertThat(service.list("%", "new")).extracting(Lead::getName).containsExactly("A% literal");
-        assertThat(service.list("_", "new")).extracting(Lead::getName).containsExactly("A_ literal");
-        assertThat(service.list("\\", "new")).extracting(Lead::getName).containsExactly("A\\ literal");
-        assertThat(service.list("a", "qualified")).extracting(Lead::getName).containsExactly("A different");
+        commands.create("A% literal", null, null);
+        commands.create("A_ literal", null, null);
+        commands.create("A\\ literal", null, null);
+        Lead other = commands.create("A different", null, null).get();
+        commands.changeStage(other.getId().toString(), "qualified", null);
+        assertThat(commands.list("%", "new").get()).extracting(Lead::getName).containsExactly("A% literal");
+        assertThat(commands.list("_", "new").get()).extracting(Lead::getName).containsExactly("A_ literal");
+        assertThat(commands.list("\\", "new").get()).extracting(Lead::getName).containsExactly("A\\ literal");
+        assertThat(commands.list("a", "qualified").get()).extracting(Lead::getName).containsExactly("A different");
     }
 
     @Test
     void genericSpecificationsSupportOrAndRejectUnmappedFields() {
-        service.create("First", null, null);
-        Lead second = service.create("Second", null, null);
-        service.changeStage(second.getId().toString(), "qualified", null);
+        commands.create("First", null, null);
+        Lead second = commands.create("Second", null, null).get();
+        commands.changeStage(second.getId().toString(), "qualified", null);
 
         var either = QuerySpecification.<Lead>equal("name", "First")
                 .or(QuerySpecification.equal("stage", "qualified"));
@@ -157,8 +188,8 @@ class LeadIntegrationTest {
 
     @Test
     void specificationsFindByIdAndReturnFirstRatherThanRequiringUniqueResults() {
-        Lead first = service.create("First", null, null);
-        Lead second = service.create("Second", null, null);
+        Lead first = commands.create("First", null, null).get();
+        Lead second = commands.create("Second", null, null).get();
 
         assertThat(leads.firstOrDefault(QuerySpecification.byId(first.getId())))
                 .get().extracting(Lead::getId).isEqualTo(first.getId());
@@ -173,8 +204,8 @@ class LeadIntegrationTest {
 
     @Test
     void projectionsSelectOnlyRequestedColumnsAndSupportSpecificationsAndPages() {
-        Lead first = service.create("First", null, null);
-        service.create("Second", null, null);
+        Lead first = commands.create("First", null, null).get();
+        commands.create("Second", null, null);
         var all = QuerySpecification.<Lead>equal("stage", "new");
         var onlyFirst = QuerySpecification.<Lead, LeadId>byId(first.getId());
 
@@ -204,10 +235,10 @@ class LeadIntegrationTest {
 
     @Test
     void idListSpecificationsComposeAndFetchAllowedAssociations() {
-        Lead first = service.create("First", null, null);
-        service.update(first.getId().toString(), "First", "qualified", List.of("One", "Two"), null);
-        Lead second = service.create("Second", null, null);
-        service.create("Excluded", null, null);
+        Lead first = commands.create("First", null, null).get();
+        commands.update(first.getId().toString(), "First", "qualified", List.of("One", "Two"), null);
+        Lead second = commands.create("Second", null, null).get();
+        commands.create("Excluded", null, null);
 
         var ids = QuerySpecification.<Lead, LeadId>byIds(List.of(first.getId(), second.getId(), LeadId.newId()))
                 .include("notes");
@@ -287,12 +318,12 @@ class LeadIntegrationTest {
 
     @Test
     void nativeJpaSpecificationMatchesGenericLeadSearch() {
-        Lead percent = service.create("A% literal", null, null);
-        service.changeStage(percent.getId().toString(), "qualified", null);
-        service.create("A_ literal", null, null);
-        service.create("A\\ literal", null, null);
-        Lead other = service.create("A different", null, null);
-        service.changeStage(other.getId().toString(), "qualified", null);
+        Lead percent = commands.create("A% literal", null, null).get();
+        commands.changeStage(percent.getId().toString(), "qualified", null);
+        commands.create("A_ literal", null, null);
+        commands.create("A\\ literal", null, null);
+        Lead other = commands.create("A different", null, null).get();
+        commands.changeStage(other.getId().toString(), "qualified", null);
 
         Specification<LeadEntity> nameContainsLiteralPercent = (root, query, builder) ->
                 builder.like(builder.lower(root.get("name")), "%\\%%", '\\');
@@ -318,14 +349,14 @@ class LeadIntegrationTest {
                                   String... expectedNames) {
         assertThat(persistedLeads.findAll(specification))
                 .extracting(LeadEntity::getName).containsExactlyInAnyOrder(expectedNames);
-        assertThat(service.list(name, stage))
+        assertThat(commands.list(name, stage).get())
                 .extracting(Lead::getName).containsExactlyInAnyOrder(expectedNames);
     }
 
     @Test
     void genericRepositorySavesLoadsAndDeletesLead() {
-        Lead created = service.create("Generic repository", null, null);
-        service.update(created.getId().toString(), "Updated", "qualified", java.util.List.of("Note"), null);
+        Lead created = commands.create("Generic repository", null, null).get();
+        commands.update(created.getId().toString(), "Updated", "qualified", java.util.List.of("Note"), null);
 
         assertThat(leads.findById(created.getId())).get().satisfies(lead -> {
             assertThat(lead.getName()).isEqualTo("Updated");
@@ -334,21 +365,26 @@ class LeadIntegrationTest {
         });
         assertThat(leads.findAll()).extracting(Lead::getId).contains(created.getId());
 
-        service.delete(created.getId().toString(), null);
+        commands.delete(created.getId().toString(), null);
         assertThat(leads.findById(created.getId())).isEmpty();
     }
 
     @Test
-    void missingLeadIsMappedFromTypedErrorToHttp404() throws Exception {
+    void invalidLeadIdReturns422AndValidMissingLeadReturns404() throws Exception {
         mvc.perform(get("/leads/missing"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors[0].field").value("id"))
+                .andExpect(jsonPath("$.errors[0].code").value("RequiredUuid"));
+        mvc.perform(get("/leads/{id}", java.util.UUID.randomUUID().toString()))
                 .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("lead.not_found"))
                 .andExpect(jsonPath("$.detail").value("Lead not found"));
     }
 
     @Test
     void mapsTypedSuccessAndFilteredListWithStageAndNotes() throws Exception {
-        Lead lead = service.create("Mapping test", "mapping-flow", null);
-        service.update(lead.getId().toString(), "Mapping test", "qualified",
+        Lead lead = commands.create("Mapping test", "mapping-flow", null).get();
+        commands.update(lead.getId().toString(), "Mapping test", "qualified",
                 java.util.List.of("First note", "Second note"), "mapping-flow");
 
         mvc.perform(get("/leads/{id}", lead.getId().toString()))
@@ -362,5 +398,32 @@ class LeadIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(lead.getId().toString()))
                 .andExpect(jsonPath("$[0].notes.length()").value(2));
+    }
+
+    private class LeadPipelineClient {
+        Either<List<AppError>, Lead> create(String name, String correlationId, String conversationId) {
+            return pipeline.send(new CreateLeadCommand(name, correlationId, conversationId));
+        }
+
+        Either<List<AppError>, Lead> changeStage(String id, String stage, String correlationId) {
+            return pipeline.send(new ChangeLeadStageCommand(id, stage, correlationId));
+        }
+
+        Either<List<AppError>, Lead> update(
+                String id, String name, String stage, List<String> notes, String correlationId) {
+            return pipeline.send(new UpdateLeadCommand(id, name, stage, notes, correlationId));
+        }
+
+        Either<List<AppError>, Lead> get(String id) {
+            return pipeline.send(new GetLeadQuery(id));
+        }
+
+        Either<List<AppError>, List<Lead>> list(String name, String stage) {
+            return pipeline.send(new ListLeadsQuery(name, stage));
+        }
+
+        Either<List<AppError>, Void> delete(String id, String correlationId) {
+            return pipeline.send(new DeleteLeadCommand(id, correlationId));
+        }
     }
 }

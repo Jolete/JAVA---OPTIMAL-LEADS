@@ -2,12 +2,13 @@ package com.optimalleads.core.messaging;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.optimalleads.core.application.port.EventOutbox;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
-public class Outbox {
+public class Outbox implements EventOutbox {
     private final OutboxRepository repository;
     private final ObjectMapper objectMapper;
 
@@ -16,6 +17,7 @@ public class Outbox {
         this.objectMapper = objectMapper;
     }
 
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(EventEnvelope event) {
         try {

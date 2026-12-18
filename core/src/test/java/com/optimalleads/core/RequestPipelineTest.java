@@ -7,13 +7,16 @@ import com.optimalleads.core.application.PipelineBehavior;
 import com.optimalleads.core.application.Query;
 import com.optimalleads.core.application.Request;
 import com.optimalleads.core.application.RequestPipeline;
+import com.optimalleads.core.application.ResultQuery;
+import io.vavr.control.Either;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 class RequestPipelineTest {
-    record Read() implements Query<String> {}
+    record Read() implements ResultQuery<String> {}
 
     @Test
     void wrapsHandlerInRegisteredOrder() {
@@ -23,8 +26,8 @@ class RequestPipelineTest {
 
         assertThat(pipeline.execute(new Read(), () -> {
             calls.add("handler");
-            return "result";
-        })).isEqualTo("result");
+            return Either.right("result");
+        }).get()).isEqualTo("result");
         assertThat(calls).containsExactly("first before", "second before", "handler",
                 "second after", "first after");
     }
@@ -42,7 +45,7 @@ class RequestPipelineTest {
 
         assertThatThrownBy(() -> pipeline.execute(new Read(), () -> {
             calls.add("handler");
-            return "result";
+            return Either.right("result");
         })).isInstanceOf(IllegalStateException.class).hasMessage("rejected");
         assertThat(calls).isEmpty();
     }

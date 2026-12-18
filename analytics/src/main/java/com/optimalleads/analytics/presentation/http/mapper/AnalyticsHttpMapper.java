@@ -1,6 +1,8 @@
 package com.optimalleads.analytics.presentation.http.mapper;
 
-import com.optimalleads.analytics.application.service.AnalyticsService;
+import com.optimalleads.analytics.application.command.IngestAnalyticsEventCommand;
+import com.optimalleads.analytics.application.query.AnalyticsSnapshot;
+import com.optimalleads.analytics.application.query.GetAnalyticsSnapshotQuery;
 import com.optimalleads.analytics.presentation.http.dto.request.AnalyticsEventRequest;
 import com.optimalleads.analytics.presentation.http.dto.response.AnalyticsSnapshotResponse;
 import com.optimalleads.core.messaging.EventEnvelope;
@@ -17,7 +19,15 @@ public class AnalyticsHttpMapper {
                 request.correlationId(), request.causationId(), request.occurredAt(), request.payload());
     }
 
-    public AnalyticsSnapshotResponse toResponse(AnalyticsService.SnapshotResult snapshot) {
+    public IngestAnalyticsEventCommand toCommand(AnalyticsEventRequest request) {
+        return new IngestAnalyticsEventCommand(toEventEnvelope(request));
+    }
+
+    public GetAnalyticsSnapshotQuery toSnapshotQuery() {
+        return new GetAnalyticsSnapshotQuery();
+    }
+
+    public AnalyticsSnapshotResponse toResponse(AnalyticsSnapshot snapshot) {
         Map<String, AnalyticsSnapshotResponse.ConversationSummary> conversations =
                 mapValues(snapshot.conversations(), conversation ->
                         new AnalyticsSnapshotResponse.ConversationSummary(

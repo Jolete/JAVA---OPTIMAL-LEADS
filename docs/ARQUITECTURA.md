@@ -2,16 +2,12 @@
 
 ## Abast i estat
 
-El projecte adapta els fluxos d'OptimalLeads i alguns patrons del core
-d'ETRTO. No porta les funcionalitats de negoci d'ETRTO, com usuaris,
-rols o pneumàtics. La comunicacio interna triada es REST; gRPC queda fora
-de l'abast actual. La implementacio esta en curs i la paritat completa no
-es pot donar per comprovada sense proves d'integracio.
+El projecte implementa els fluxos d'OptimalLeads. La comunicacio interna
+triada es REST; gRPC queda fora de l'abast actual. La implementacio esta en
+curs i calen proves d'integracio per verificar-ne el funcionament.
 
-El criteri es conservar els casos d'us d'OptimalLeads i aprofitar ETRTO
-com a referencia arquitectonica, utilitzant les convencions i llibreries
-de Spring quan aporten la mateixa responsabilitat. No es busca una copia
-classe per classe. El core comparteix integracions, no substitueix els
+El projecte utilitza les convencions i llibreries de Spring quan aporten
+la responsabilitat necessaria. El core comparteix integracions, no substitueix els
 frameworks. El pipeline actual encara es propi; no s'ha de confondre amb
 el cicle HTTP de Spring MVC ni donar-ne l'adaptacio per acabada.
 La [guia practica](GUIA_PRACTICA.md) explica aquest criteri, el recorregut
@@ -21,11 +17,10 @@ Chat i Leads separen els agregats de domini (`Conversation` i `Lead`) de
 les entitats JPA (`ConversationEntity` i `LeadEntity`). Els ports de
 repositori de l'aplicacio treballen amb el domini i els adaptadors mapegen
 entre aquests agregats i la persistencia. El model de taules i les API no
-canvien. Aquesta separacio segueix el patró de Python; ETRTO, en canvi,
-configura EF Core directament sobre els tipus del domini.
+canvien.
 
-Un requisit de l'adaptacio es centralitzar el limit transaccional de les
-escriptures i l'auditoria, com fa ETRTO amb el behavior i SaveChanges.
+Un requisit es centralitzar el limit transaccional de les
+escriptures i l'auditoria.
 El handler no ha de construir registres d'auditoria ni decidir el commit.
 Negoci, auditoria i outbox han de confirmar-se o desfer-se junts dins de
 cada transaccio local. Actualment la Unit of Work es crida explicitament
@@ -34,7 +29,7 @@ des dels serveis i l'auditoria equivalent encara no esta implementada.
 ## Peces
 
 - **Chat** persisteix converses i col·loca esdeveniments a la seva outbox.
-  Els publica a un topic Kafka.
+  Pot publicar a Kafka, RabbitMQ, Azure Service Bus o memoria.
 - **Leads** persisteix leads i els seus esdeveniments. Els publica a una
   cua RabbitMQ.
 - **Saga** consumeix els dos canals, guarda l'estat per identificador
@@ -44,15 +39,20 @@ des dels serveis i l'auditoria equivalent encara no esta implementada.
 - **Core** conte contractes i infraestructura compartida. No conte regles
   de negoci propies de converses o leads.
 
-Cada servei te la seva base de dades logica dins d'un SQL Server local
-independent del projecte Python. Kafka i RabbitMQ tenen volums propis.
+Cada servei te la seva base de dades logica dins d'un SQL Server local.
+Kafka i RabbitMQ tenen volums propis.
 Tots els ports publicats es lliguen a `127.0.0.1`, no a totes les interfícies.
 
 ## Exemple: crear una conversa
 
 1. `POST /conversations` entra a Chat.
-2. Chat desa la conversa i `ConversationCreated` a la mateixa transaccio.
-3. El dispatcher publica l'event a Kafka i marca l'outbox com a publicada.
+2. `Conversation` genera un event de domini tipat, amb identificador i data.
+   El handler desa la conversa; PipelinR notifica el handler de l'event, que
+   escriu el missatge `ConversationCreated` a l'outbox en la mateixa transaccio.
+   Els events pendents de l'agregat es retiren nomes despres del commit; si
+   la transaccio falla, es mantenen a l'objecte i l'outbox fa rollback.
+3. Amb la configuracio predeterminada, el dispatcher publica l'event a Kafka
+   i marca l'outbox com a publicada.
 4. Saga rep l'event, crida Analytics i demana a Leads crear un lead.
 5. Leads desa el lead i `LeadCreated` a la seva outbox.
 6. Leads publica l'event a RabbitMQ; Saga el fa arribar a Analytics.
@@ -60,15 +60,40 @@ Tots els ports publicats es lliguen a `127.0.0.1`, no a totes les interfícies.
 La publicacio es **com a minim una vegada**: si es publica i cau el proces
 abans de marcar l'outbox, es pot tornar a publicar. Analytics deduplica per
 identificador d'event; la creacio de lead des d'una conversa utilitza un
-identificador deterministic per poder repetir la peticio. La sincronitzacio
-del dispatcher es local a un proces; encara no garanteix exclusio entre
-diverses instancies del mateix servei.
+identificador deterministic per poder repetir la peticio. A Chat, cada
+dispatcher reclama l'event amb una actualitzacio condicional dins de la
+mateixa transaccio que el marca com a publicat. Una altra instancia no pot
+reclamar el mateix event mentre aquesta transaccio es confirma. Si falla la
+publicacio, la reclamacio es desfà i l'event queda pendent. Aixo no evita
+duplicats si el proces cau despres de publicar i abans de confirmar.
+La concurrencia s'ha comprovat amb H2; encara cal verificar-la amb SQL Server
+i entre processos que comparteixin SQLite. Els altres serveis mantenen el
+comportament anterior.
 
-Saga reintenta errors de processament i envia missatges fallits als canals
-de dead-letter: `<topic>.DLT` a Kafka i `<cua>.dlq` a RabbitMQ. Cal
-inspeccio i tractament operatiu posterior; no hi ha cap reprocessament
-automatic implementat. L'estat de saga es per event, no una copia exacta
-del model de progres de Python.
+La seleccio del broker de Chat no adapta els consumidors de Saga, que encara
+esperen els canals configurats a l'exemple. El mode en memoria no comunica
+processos i no es un substitut durable d'un broker.
+
+Els errors tecnics de processament segueixen els reintents i canals
+dead-letter: `<topic>.DLT` a Kafka i `<cua>.dlq` a RabbitMQ. Els errors de
+validacio tipats es rebutgen cap als mateixos canals sense comptar-los com a
+processats; a Kafka s'hi adjunta el detall a una capçalera. Cal inspeccio i
+tractament operatiu posterior; no hi ha cap reprocessament automatic
+implementat. L'estat de saga es per event.
+
+## Contracte d'errors i dispatch
+
+Chat, Leads i Analytics retornen errors esperables com a `Either` i utilitzen
+`ApiResults` per exposar el mateix format HTTP estructurat. `ApiExceptionHandler`
+centralitza les excepcions de validacio Jakarta que arriben a la capa web.
+Saga no exposa HTTP: els seus consumidors encaminen els errors tipats cap als
+canals dead-letter.
+
+Chat, Leads i Analytics envien commands i queries a PipelinR des dels seus
+adaptadors HTTP; Saga envia els events rebuts dels brokers al mateix pipeline.
+Tots els handlers passen pels behaviors compartits de validacio i logging
+configurats a Core. La logica de cada cas d'us resideix al seu handler, sense
+façanes de servei d'aplicacio entre l'adaptador i el dispatch.
 
 ## Fitxers principals
 
@@ -76,7 +101,7 @@ Cada modul te `pom.xml`, classe `*Application` i `application.yml`.
 
 | Modul | Fitxers i funcio |
 |---|---|
-| core/application | `Command`, `Query`, `RequestPipeline`, `PipelineBehavior`, `UnitOfWork`, `AppError`: contractes, pipeline, transaccions i errors. |
+| core/application | Commands/queries i behaviors; PipelinR fa dispatch tipat, `RequestPipeline` encadena validacio/logging, `UnitOfWork` delimita transaccions. |
 | core/domain | `Entity`, `AggregateRoot`, `AggregateRootId` i `DomainEvent`: primitives de domini compartides. |
 | core/application/port | `QueryableAggregateRepository`, `WriteAggregateRepository` i `AggregateRepository`: lectura, escriptura i contracte combinat, sense dependència de JPA. |
 | core/persistence | `JpaEntityRepository`, `JpaAggregateRepositoryAdapter`, `AggregatePersistenceMapper`, `JpaQuerySpecifications` i `SpringUnitOfWork`: Spring Data, conversio, consultes i transaccions. |
@@ -151,14 +176,12 @@ i `application/service`, DTOs i controlador a `presentation/http`, i JPA a
 `infrastructure/persistence/lead`. El publicador RabbitMQ va a
 `infrastructure/messaging/rabbitmq/publisher`.
 
-### Comparacio de repositoris: ETRTO, Chat i Leads
+### Repositoris de Chat i Leads
 
-- **ETRTO:** EF Core configura directament el model de domini i el repositori
-  generic treballa amb aquest model.
-- **Java:** Chat i Leads separen els models de domini de les entitats JPA.
-  Comparteixen `JpaAggregateRepositoryAdapter`; cada servei configura la
-  conversio dels identificadors i models amb `AggregatePersistenceMapper`.
-  Analytics i Saga tambe usen el mateix adaptador per als seus estats.
+Chat i Leads separen els models de domini de les entitats JPA.
+Comparteixen `JpaAggregateRepositoryAdapter`; cada servei configura la
+conversio dels identificadors i models amb `AggregatePersistenceMapper`.
+Analytics i Saga tambe usen el mateix adaptador per als seus estats.
 
 El port generic `AggregateRepository` combina lectura amb specifications i
 escriptura, i continua treballant amb el domini. L'adaptador treballa amb
@@ -175,7 +198,7 @@ de Spring Data i el connecta al mapper i a l'adaptador. Aixo requereix
 configuracio per agregat; no crea automaticament fragments ni metodes de
 consulta derivats d'una interficie Spring Data.
 
-Per cercar, `LeadService` combina `QuerySpecification<Lead>` amb `and` o
+Per cercar, `ListLeadsHandler` combina `QuerySpecification<Lead>` amb `and` o
 `or`. Es un criteri de consulta d'aplicacio, no una specification JPA ni
 una regla de domini. `JpaQuerySpecifications` el tradueix a una
 `Specification<LeadEntity>`. El mapper declara els camps de domini
@@ -217,7 +240,7 @@ El test `nativeJpaSpecificationMatchesGenericLeadSearch` compara amb les
 mateixes dades filtres per nom, etapa i combinacio, incloent-hi `%`, `_` i
 `\` literals i una cerca sense resultats. El resultat esperat es el mateix:
 
-1. **Criteris generics actuals:** `LeadService` crea un
+1. **Criteris generics actuals:** `ListLeadsHandler` crea un
    `QuerySpecification<Lead>`; el traductor del core crea la specification
    JPA. Application no coneix ni JPA ni `LeadEntity`, i no hi ha adaptador
    especific de Leads. A canvi, cal mantenir els operadors i els mapatges
@@ -278,9 +301,8 @@ versions de la mateixa classe.
 
 ### Separar contracte, API i arrencada?
 
-ETRTO ho separa en projectes .NET. A Java/Spring Boot, per aquest projecte,
-recomano separar-ho en paquets dins de cada microservei, no en tres moduls
-Maven:
+En aquest projecte es separen aquestes responsabilitats en paquets dins
+de cada microservei, no en tres moduls Maven:
 
 | Concepte | On va ara | Que conte |
 |---|---|---|
@@ -344,8 +366,7 @@ classes juntes dona una frontera mes clara.
 - **Specification de Spring Data**: a `infrastructure/persistence`. Tradueix
   criteris a SQL i no ha de sortir d'aquesta capa.
 
-En resum: `Filters` d'ETRTO es poden aprofitar com a idea, pero no tots els
-filtres de consulta han d'anar al domini. La ubicacio depen de si son
+No tots els filtres de consulta han d'anar al domini. La ubicacio depen de si son
 parametres d'una consulta, regles del producte o predicats SQL.
 
 Els `value objects` son tipus petits amb validacio pròpia, com un ID o un
@@ -359,30 +380,10 @@ La carpeta `domain/conversation` conté les classes del producte. Les classes
 JPA, que representen les taules, van a `infrastructure/persistence`. El
 mapper tradueix d'un format a l'altre; l'adapter es la classe que connecta
 la interface de l'aplicacio amb Spring Data. JPA acostuma a configurar
-classes amb anotacions com `@Entity` i `@Column`; no cal una classe de
-configuracio per cada entitat com a EF Core.
+classes amb anotacions com `@Entity` i `@Column`.
 
 `ConversationMessage.java` es nomes un exemple per explicar l'estructura:
 no s'ha creat i no forma part del model actual.
-
-### Relacio amb les carpetes d'ETRTO
-
-La captura d'ETRTO mostra `Entities/Announcements` amb `Filters`,
-`Specifications`, `Validators` i `ValueObjects`. En Java, el seu equivalent
-per Chat es `domain/conversation/` i, per Leads, `domain/lead/`. `Common`
-es `domain/shared` si el codi es compartit dins d'un servei; els tipus que
-necessiten tots els microserveis van a `core`.
-
-Les altres carpetes d'ETRTO no sempre tenen una copia directa:
-
-| Carpeta d'ETRTO | Com ho organitzariem aqui |
-|---|---|
-| `Events` | Events propis dins del seu agregat; missatges Kafka/RabbitMQ a `infrastructure/messaging`. |
-| `Auditing` | `infrastructure/auditing`; aquest paquet es buit i l'auditoria encara no esta implementada. |
-| `BulkUploads` | Casos d'us de carrega massiva a `application/command`; nomes tindrien agregat propi si necessitessin estat i cicle de vida. |
-| `Lookup` | Consultes a `application/query`; no cal crear una entitat de domini per a cada llista desplegable. |
-| `Users`, `Roles`, `Permissions` | S'afegirien nomes si OptimalLeads te aquests requisits; poden pertànyer a un altre servei. |
-| `TyreGroups` | Es una entitat propia d'ETRTO i no te equivalent actual a OptimalLeads. |
 
 L'estructura aplicada separa les responsabilitats que ja existeixen. No hem
 creat paquets buits per a totes les possibilitats futures. Els tests actuals

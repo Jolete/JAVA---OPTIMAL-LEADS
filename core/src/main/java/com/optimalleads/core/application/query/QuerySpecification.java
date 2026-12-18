@@ -9,7 +9,9 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class QuerySpecification<T> {
-    public sealed interface Expression permits TextComparison, IdEquals, IdIn, Junction {}
+    public sealed interface Expression permits All, TextComparison, IdEquals, IdIn, Junction {}
+
+    public record All() implements Expression {}
 
     public enum Operator { EQUALS, CONTAINS_IGNORE_CASE }
     public enum JunctionOperator { AND, OR }
@@ -54,6 +56,10 @@ public final class QuerySpecification<T> {
     private QuerySpecification(Expression expression, Set<String> includes) {
         this.expression = expression;
         this.includes = Set.copyOf(includes);
+    }
+
+    public static <T> QuerySpecification<T> all() {
+        return new QuerySpecification<>(new All());
     }
 
     public static <T> QuerySpecification<T> equal(String field, String value) {

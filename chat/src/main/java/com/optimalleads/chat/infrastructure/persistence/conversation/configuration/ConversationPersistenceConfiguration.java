@@ -1,7 +1,7 @@
 package com.optimalleads.chat.infrastructure.persistence.conversation.configuration;
 
 import com.optimalleads.chat.domain.conversation.Conversation;
-import com.optimalleads.chat.domain.conversation.ConversationId;
+import com.optimalleads.chat.domain.conversation.valueobject.ConversationId;
 import com.optimalleads.chat.infrastructure.persistence.conversation.entity.ConversationEntity;
 import com.optimalleads.chat.infrastructure.persistence.conversation.mapper.ConversationPersistenceMapper;
 import com.optimalleads.core.application.port.AggregateRepository;

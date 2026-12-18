@@ -1,9 +1,10 @@
 package com.optimalleads.chat.infrastructure.persistence.conversation.mapper;
 
 import com.optimalleads.chat.domain.conversation.Conversation;
-import com.optimalleads.chat.domain.conversation.ConversationId;
+import com.optimalleads.chat.domain.conversation.valueobject.ConversationId;
 import com.optimalleads.chat.infrastructure.persistence.conversation.entity.ConversationEntity;
 import com.optimalleads.core.persistence.AggregatePersistenceMapper;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -34,5 +35,10 @@ public class ConversationPersistenceMapper
     @Override
     public void updateEntity(Conversation conversation, ConversationEntity entity) {
         entity.update(conversation.getTitle(), conversation.getSummary(), conversation.getMessages());
+    }
+
+    @Override
+    public Map<String, String> queryFields() {
+        return Map.of("title", "title");
     }
 }

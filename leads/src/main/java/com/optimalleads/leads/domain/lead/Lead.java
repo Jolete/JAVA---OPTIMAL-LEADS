@@ -47,13 +47,14 @@ public class Lead extends AggregateRoot<LeadId> {
     public void update(String name, String stage, List<String> notes) {
         int maxLength = conversationId != null && this.name.equals(name)
                 ? MAX_GENERATED_NAME_LENGTH : MAX_NAME_LENGTH;
-        this.name = requireName(name, maxLength);
-        if (stage != null) {
-            changeStage(stage);
-        }
-        if (notes != null) {
+        String validatedName = requireName(name, maxLength);
+        String validatedStage = stage == null ? this.stage : requireStage(stage);
+        List<String> validatedNotes = notes == null ? null : requireNotes(notes);
+        this.name = validatedName;
+        this.stage = validatedStage;
+        if (validatedNotes != null) {
             this.notes.clear();
-            this.notes.addAll(requireNotes(notes));
+            this.notes.addAll(validatedNotes);
         }
     }
 

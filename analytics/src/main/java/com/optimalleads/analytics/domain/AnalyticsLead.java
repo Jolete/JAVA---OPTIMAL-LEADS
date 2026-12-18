@@ -8,6 +8,9 @@ public final class AnalyticsLead extends AggregateRoot<AnalyticsLead.Id> {
     public record Id(String value) implements AggregateRootId<String> {
         public Id {
             Objects.requireNonNull(value, "value");
+            if (value.isBlank()) {
+                throw new IllegalArgumentException("Lead ID cannot be blank");
+            }
         }
     }
 
@@ -16,7 +19,10 @@ public final class AnalyticsLead extends AggregateRoot<AnalyticsLead.Id> {
 
     public AnalyticsLead(Id id, String name, String stage) {
         super(id);
-        this.name = name;
+        this.name = Objects.requireNonNull(name, "name");
+        if (stage == null || stage.isBlank()) {
+            throw new IllegalArgumentException("Lead stage cannot be blank");
+        }
         this.stage = stage;
     }
 

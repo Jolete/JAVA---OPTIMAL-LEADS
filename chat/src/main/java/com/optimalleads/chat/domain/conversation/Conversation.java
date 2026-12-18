@@ -1,16 +1,26 @@
 package com.optimalleads.chat.domain.conversation;
 
+import com.optimalleads.chat.domain.conversation.valueobject.ConversationId;
+import com.optimalleads.chat.domain.conversation.event.ConversationCreated;
+import com.optimalleads.chat.domain.conversation.event.ConversationDeleted;
+import com.optimalleads.chat.domain.conversation.event.ConversationMessageAppended;
+import com.optimalleads.chat.domain.conversation.event.ConversationUpdated;
 import com.optimalleads.core.domain.AggregateRoot;
 import java.util.ArrayList;
 import java.util.List;
 
 public class Conversation extends AggregateRoot<ConversationId> {
+    public static final int TITLE_MAX_LENGTH = 100;
+    public static final int SUMMARY_MAX_LENGTH = 500;
+    public static final int MESSAGE_MAX_LENGTH = 500;
+
     private String title;
     private String summary;
     private final List<String> messages;
 
     private Conversation(String title) {
-        this(ConversationId.newId(), title.trim(), null, List.of());
+        this(ConversationId.newId(), requireTitle(title), null, List.of());
+        raiseDomainEvent(new ConversationCreated(getId(), this.title));
     }
 
     public static Conversation create(String title) {
@@ -41,15 +51,51 @@ public class Conversation extends AggregateRoot<ConversationId> {
     }
 
     public void append(String message) {
-        messages.add(message);
+        String validatedMessage = requireMessage(message);
+        messages.add(validatedMessage);
+        raiseDomainEvent(new ConversationMessageAppended(getId(), validatedMessage));
     }
 
     public void update(String title, String summary, List<String> messages) {
-        this.title = title.trim();
-        this.summary = summary == null ? null : summary.trim();
+        String validatedTitle = requireTitle(title);
+        if (summary != null && summary.isBlank()) {
+            throw new IllegalArgumentException(ConversationErrors.SUMMARY_BLANK);
+        }
+        if (summary != null && summary.length() > SUMMARY_MAX_LENGTH) {
+            throw new IllegalArgumentException(ConversationErrors.SUMMARY_TOO_LONG);
+        }
+        List<String> validatedMessages = messages == null ? null : messages.stream()
+                .map(Conversation::requireMessage).toList();
+        this.title = validatedTitle;
+        this.summary = summary;
         if (messages != null) {
             this.messages.clear();
-            this.messages.addAll(messages);
+            this.messages.addAll(validatedMessages);
         }
+        raiseDomainEvent(new ConversationUpdated(getId(), this.title, this.summary, this.messages));
+    }
+
+    public void delete() {
+        raiseDomainEvent(new ConversationDeleted(getId()));
+    }
+
+    private static String requireTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException(ConversationErrors.TITLE_REQUIRED);
+        }
+        if (title.length() > TITLE_MAX_LENGTH) {
+            throw new IllegalArgumentException(ConversationErrors.TITLE_TOO_LONG);
+        }
+        return title;
+    }
+
+    private static String requireMessage(String message) {
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException(ConversationErrors.MESSAGE_REQUIRED);
+        }
+        if (message.length() > MESSAGE_MAX_LENGTH) {
+            throw new IllegalArgumentException(ConversationErrors.MESSAGE_TOO_LONG);
+        }
+        return message;
     }
 }

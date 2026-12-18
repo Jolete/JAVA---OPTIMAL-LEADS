@@ -46,6 +46,9 @@ public final class JpaQuerySpecifications {
     private static <E, K> Specification<E> translateExpression(
             QuerySpecification.Expression expression, Map<String, String> fields,
             Function<AggregateRootId<?>, K> toPersistenceId, Supplier<String> idAttributeName) {
+        if (expression instanceof QuerySpecification.All) {
+            return (root, query, builder) -> builder.conjunction();
+        }
         if (expression instanceof QuerySpecification.TextComparison comparison) {
             String field = fields.get(comparison.field());
             if (field == null) {

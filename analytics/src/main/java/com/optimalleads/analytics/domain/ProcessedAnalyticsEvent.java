@@ -8,6 +8,9 @@ public final class ProcessedAnalyticsEvent extends AggregateRoot<ProcessedAnalyt
     public record Id(String value) implements AggregateRootId<String> {
         public Id {
             Objects.requireNonNull(value, "value");
+            if (value.isBlank()) {
+                throw new IllegalArgumentException("Event ID cannot be blank");
+            }
         }
     }
 

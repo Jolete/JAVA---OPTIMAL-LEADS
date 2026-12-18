@@ -6,13 +6,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.optimalleads.core.application.UnitOfWork;
 import com.optimalleads.core.application.ValidationBehavior;
 import com.optimalleads.core.application.Command;
+import com.optimalleads.core.application.ResultCommand;
+import com.optimalleads.core.application.ResultQuery;
+import com.optimalleads.core.application.AppError;
+import com.optimalleads.core.application.validation.RequiredText;
 import com.optimalleads.core.messaging.EventEnvelope;
 import com.optimalleads.core.messaging.Outbox;
 import com.optimalleads.core.messaging.OutboxEvent;
 import com.optimalleads.core.messaging.OutboxRepository;
 import com.optimalleads.core.persistence.SpringUnitOfWork;
-import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.constraints.NotBlank;
+import io.vavr.control.Either;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +44,14 @@ class CoreIntegrationTest {
     static class TestApplication {
     }
 
-    record Request(@NotBlank String name) implements Command<String> {
+    record Request(@NotBlank String name) implements ResultCommand<String> {
+    }
+
+    record ResultRequest(@NotBlank String name) implements ResultCommand<String> {
+    }
+
+    record BoundedTextRequest(@RequiredText(min = 3, max = 5, requiredMessage = "required",
+            lengthMessage = "length") String name) implements ResultCommand<String> {
     }
 
     @Autowired UnitOfWork unitOfWork;
@@ -78,10 +90,47 @@ class CoreIntegrationTest {
     }
 
     @Test
-    void validationDoesNotExecuteInvalidRequests() {
-        assertThatThrownBy(() -> validation.execute(new Request(" "), () -> "executed"))
-                .isInstanceOf(ConstraintViolationException.class);
-        assertThat(validation.execute(new Request("valid"), () -> "executed"))
+    void resultFailureRollsBackWrites() {
+        EventEnvelope event = EventEnvelope.domain("1", "Created", "correlation", Map.of("name", "test"));
+        var result = unitOfWork.<String>executeResult(() -> {
+            outbox.add(event);
+            return Either.left(List.of(AppError.notFound("example.not_found", "Not found")));
+        });
+        assertThat(result.isLeft()).isTrue();
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void constrainedRequestsReturnTypedValidationResults() {
+        var invalid = validation.execute(new Request(" "), () -> {
+            throw new AssertionError("Invalid request reached the handler");
+        });
+        assertThat(invalid.isLeft()).isTrue();
+        assertThat(validation.execute(new Request("valid"), () -> Either.right("executed")).get())
                 .isEqualTo("executed");
+    }
+
+    @Test
+    void resultRequestsReturnValidationErrorsWithoutExecutingHandler() {
+        var result = validation.execute(new ResultRequest(" "), () -> {
+            throw new AssertionError("Invalid request reached the handler");
+        });
+        assertThat(result.isLeft()).isTrue();
+        assertThat(result.getLeft()).singleElement().satisfies(error -> {
+            assertThat(error.kind()).isEqualTo(AppError.Kind.VALIDATION);
+            assertThat(error.field()).isEqualTo("name");
+        });
+    }
+
+    @Test
+    void requiredTextUsesTheConfiguredBoundsAndMessages() {
+        assertThat(validation.execute(new BoundedTextRequest(" "), () -> Either.right("ok")).getLeft())
+                .extracting(AppError::description).contains("required");
+        assertThat(validation.execute(new BoundedTextRequest("ab"), () -> Either.right("ok")).getLeft())
+                .extracting(AppError::description).containsExactly("length");
+        assertThat(validation.execute(new BoundedTextRequest("abcdef"), () -> Either.right("ok")).getLeft())
+                .extracting(AppError::description).containsExactly("length");
+        assertThat(validation.execute(new BoundedTextRequest("abc"), () -> Either.right("ok")).get()).isEqualTo("ok");
+        assertThat(validation.execute(new BoundedTextRequest("abcde"), () -> Either.right("ok")).get()).isEqualTo("ok");
     }
 }

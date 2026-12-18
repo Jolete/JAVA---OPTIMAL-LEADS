@@ -1,0 +1,7 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:optimalleads-chat;MODE=MSSQLServer
+    username: sa
+    password: ""
+    hikari:
+      minimum-idle: 1

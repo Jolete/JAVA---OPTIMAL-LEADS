@@ -1,40 +1,39 @@
-# Guia practica: de .NET i Python a Java
+# Guia practica d'OptimalLeads Java
 
-## Comparativa de conceptes
+## Components principals
 
-| A ETRTO o Python | En aquest projecte Java | Funcio |
-|---|---|---|
-| `.sln` i projectes `.csproj` | `pom.xml` arrel i `pom.xml` de cada modul | Organitzen compilacio i dependencies. No son equivalents exactes. |
-| ASP.NET Core / FastAPI | Spring Boot i Spring MVC | Arrencada de l'aplicacio i endpoints HTTP. |
-| Entitats de domini | Classes `Conversation` i `Lead` | Representen estat i regles del negoci. |
-| EF Core / SQLAlchemy | JPA, Hibernate i Spring Data JPA | Mapeig d'objectes i accés a SQL. |
-| Repositori generic | `AggregateRepository` per al domini; Spring Data per a JPA | El port treballa amb agregats; Spring Data executa les consultes a persistencia. |
-| Unit of Work | `UnitOfWork` i `SpringUnitOfWork` | Agrupen els canvis en una transaccio local. |
-| FluentValidation / Pydantic | Jakarta Bean Validation | Validacio de peticions i restriccions. |
-| MediatR behaviors | `RequestPipeline`, `ValidationBehavior`, `LoggingBehavior` | Cadena transversal reutilitzable; encara no existeix un mediator que descobreixi handlers automaticament. |
-| ErrorOr | `Either<List<AppError>, T>` de Vavr | Un resultat pot contenir errors o un valor. Nomes esta aplicat en una lectura d'exemple. |
-| Specifications EF | `Specification` i `JpaSpecificationExecutor` | Filtres composables. El suport no es una copia completa de SpecificationEF. |
-| Alembic / migracions EF | Flyway | Aplica SQL versionat i registra que ja s'ha aplicat. |
-| Swagger / OpenAPI | springdoc-openapi | Genera documentacio de les rutes HTTP. |
-| System.Text.Json / Newtonsoft.Json | Jackson | Serialitza objectes a JSON i deserialitza JSON. No es un mapper entre DTO i entitat. |
-| Mapster / AutoMapper | MapStruct | Genera els mappers HTTP; els mappers de persistencia de Chat i Leads son manuals. |
+| Component | Funcio |
+|---|---|
+| `pom.xml` arrel i de cada modul | Organitzen compilacio i dependencies. |
+| Spring Boot i Spring MVC | Arrencada de l'aplicacio i endpoints HTTP. |
+| `Conversation` i `Lead` | Representen estat i regles del negoci. |
+| JPA, Hibernate i Spring Data JPA | Mapeig d'objectes i accés a SQL. |
+| `AggregateRepository` | Port de domini per a agregats; Spring Data executa les consultes a persistencia. |
+| `UnitOfWork` i `SpringUnitOfWork` | Agrupen els canvis en una transaccio local. |
+| Jakarta Bean Validation | Validacio de peticions i restriccions. |
+| PipelinR i middleware compartit | Dispatch de commands i queries a un handler, amb behaviors transversals. |
+| `Either<List<AppError>, T>` de Vavr | Retorna errors esperables o un valor als casos d'us dels serveis. |
+| `Specification` i `JpaSpecificationExecutor` | Filtres composables a persistencia. |
+| Flyway | Aplica SQL versionat i registra que ja s'ha aplicat. |
+| springdoc-openapi | Genera documentacio de les rutes HTTP. |
+| Jackson | Serialitza objectes a JSON i deserialitza JSON. |
+| MapStruct | Genera els mappers HTTP; els mappers de persistencia de Chat i Leads son manuals. |
 
-Els behaviors d'autoritzacio i cache d'ETRTO encara no estan implementats.
+Els behaviors d'autoritzacio i cache encara no estan implementats.
 No s'ha habilitat autenticacio en aquesta versio local. No l'exposeu a
 Internet ni la considereu preparada per a produccio.
 
 ## Criteri: aprofitar Spring, no copiar altres frameworks
 
-OptimalLeads aporta els casos d'us i el flux entre microserveis; ETRTO
-aporta una referencia de separacio de responsabilitats i reutilitzacio.
-La implementacio ha de seguir les convencions de Java i Spring, no
-reproduir cada abstraccio de .NET o Python.
+OptimalLeads utilitza les convencions de Java i Spring i separa les
+responsabilitats dels casos d'us i dels microserveis.
 
 El core encapsula contractes i integracions compartides, pero no ha de
 reimplementar funcionalitats que ja resolen les dependencies. Els
 controladors, casos d'us i regles particulars continuen al seu servei.
-CQRS es pot aplicar separant lectures i escriptures sense un mediator
-ni una llibreria d'event sourcing; cap dels dos es obligatori.
+CQRS separa lectures i escriptures; no exigeix un mediator. Aquest
+boilerplate n'adopta un per mantenir handlers petits i una entrada uniforme
+mentre creixin els casos d'us.
 
 Actualment la persistencia, les transaccions, les migracions i OpenAPI
 utilitzen llibreries. El pipeline de behaviors encara es propi:
@@ -51,22 +50,82 @@ Cal preservar i provar el comportament abans de substituir el pipeline.
 Una peticio entra al servidor web integrat i travessa els filtres
 configurats. El `DispatcherServlet` de Spring MVC localitza el metode del
 controlador; Jackson converteix el JSON en el DTO de peticio.
-El controlador crida el servei, que actualment executa el pipeline propi
-i, per als canvis que ho requereixen, la transaccio local amb la base de
-dades. Spring MVC serialitza la resposta a JSON.
+El controlador crida el cas d'us a traves del pipeline i, per als canvis
+que ho requereixen, s'executa una transaccio local amb la base de dades.
+Spring MVC serialitza la resposta a JSON.
 
 La validacio d'un `@RequestBody` amb `@Valid` es produiria abans d'entrar
 al metode del controlador; no s'ha d'assumir que els DTO actuals ja tenen
 aquesta configuracio. Ara la validacio Jakarta dels commands es fa des
-del pipeline. El `ApiExceptionHandler` compartit tracta les violacions
-de constraints; altres errors depenen dels handlers locals o de Spring.
-El tractament HTTP d'errors encara no esta completament unificat.
+del pipeline. Les violacions dels commands i queries es retornen com a errors
+tipats; les violacions Jakarta que arriben com a excepcio es tradueixen amb
+`ApiExceptionHandler`, compartit pels serveis.
 
 El pipeline de casos d'us no es el pipeline HTTP: Saga tambe el fa servir
 en consumir missatges sense cap peticio entrant. Els filtres HTTP no
 substitueixen la validacio i les transaccions dels consumidors.
 
-## Taules i migracions: diferencia respecte d'EF Core
+En Chat, el controlador delega la conversio HTTP a `ConversationRequestMapper`
+i envia commands i queries a PipelinR. Cada cas d'us te un handler propi a
+`application/command` o `application/query`; el Core configura handlers i
+middleware des dels beans Spring. El middleware
+`RequestPipelineMiddleware` reusa `ValidationBehavior` i `LoggingBehavior`.
+Els handlers depenen de ports i `UnitOfWork`, no de HTTP. L'outbox es crida
+a traves del port `EventOutbox`, i la conversa i el seu event comparteixen
+la mateixa transaccio i base de dades.
+
+Els commands i queries dels serveis utilitzen `Either<List<AppError>, T>`.
+`ResultRequest` converteix les violacions de validacio en errors tipats sense
+executar el handler; `ApiResults` aplica el mateix contracte HTTP a Chat,
+Leads i Analytics: `field`, `code` i `message` per validacions, i `code` i
+`detail` per errors de recurs. `ApiExceptionHandler` comparteix el mapatge
+d'excepcions de validacio. Un recurs inexistent retorna `NOT_FOUND`. Les
+excepcions tecniques no es converteixen en resultats d'exit. El contracte
+`Request` exigeix definir el resultat d'una validacio invàlida; el flux normal
+del pipeline no genera `ConstraintViolationException`.
+Els Els limits de titol, resum i missatge son constants compartides entre les
+restriccions del command i les comprovacions del domini. Aquest format no
+substitueix els codis de negoci especifics de cada servei ni cobreix les
+respostes de seguretat i dels consumidors de brokers.
+
+L'anotacio reutilitzable `RequiredText` combina les constraints Jakarta
+`NotBlank` i `Size`: cada camp pot indicar els limits i els missatges. Per a camps
+opcionals, com el resum, s'utilitza `Size` i `OptionalNotBlank`: es permet
+`null`, pero no una cadena buida o formada nomes per espais. Tambe s'aplica
+aquesta regla a l'identificador de correlacio. `ConversationErrors`
+centralitza els missatges que comparteixen la validacio i el domini; encara
+no hi ha plantilles de missatge generiques. Els codis d'error de validacio
+identifiquen la constraint, per exemple `NotBlank` o `Size`.
+
+Analytics i Saga retornen errors de validacio d'esdeveniments com a valors
+tipats. Els consumidors no tracten aquests errors com a missatges processats:
+Kafka els publica al topic `.DLT` amb el detall de validacio a una capçalera;
+RabbitMQ confirma nomes els missatges processats correctament i rebutja els
+errors de validacio sense reencuar-los; la configuracio de la cua els redirigeix
+al `.dlq`. Els errors tecnics continuen seguint la politica de reintents i
+dead-letter del broker.
+
+Els IDs de conversa han de ser UUID en format canonic i diferents del UUID
+de tots zeros. Un ID invalid retorna 422; un ID valid que no existeix retorna
+404. El mateix criteri s'aplica als commands, les queries i el value object.
+
+`AggregateRootId<T>` conserva el tipus de l'identificador. El Core proporciona
+`Identifiers` per comprovar text no buit, UUID no buit i enters o longs
+positius. Els constructors dels identificadors de domini han de cridar la
+regla que els correspon: implementar la interficie no valida el valor
+automaticament. La positivitat numerica es opcional, segons el domini; si un
+ID pot ser zero o negatiu, es pot utilitzar `Objects.requireNonNull` sense
+imposar aquesta regla. Al pipeline, els camps numerics o de text poden fer
+servir les constraints Jakarta `NotNull`, `Positive` i `NotBlank` segons el
+contracte; `Positive` per si sola no rebutja `null`. Els valors ja tipats no
+requereixen comprovar el seu tipus en temps d'execucio. L'entrada textual
+que representa un UUID si que s'ha de convertir i validar com a UUID.
+
+La validacio UUID del pipeline comprova el format sense llancar excepcions
+per les entrades invalides. Els constructors de domini continuen protegint
+els invariants si es criden fora d'aquest pipeline.
+
+## Taules i migracions
 
 Les classes amb `@Entity`, `@Table`, `@Column` i altres anotacions JPA
 defineixen el mapatge dels objectes de persistencia a taules i columnes.
@@ -78,8 +137,7 @@ Leads separa `domain.lead.Lead` de
 `infrastructure.persistence.lead.entity.LeadEntity`. Els mappers i adaptadors
 JPA viuen al mateix subarbre d'infraestructura.
 
-No tenim el mateix circuit automatic que `dotnet ef migrations add`:
-les migracions Flyway actuals son fitxers SQL escrits explicitament.
+Les migracions Flyway actuals son fitxers SQL escrits explicitament.
 Per afegir o canviar un camp persistent:
 
 1. Actualitzeu l'entitat i el seu mapatge JPA.
@@ -94,52 +152,32 @@ migracions versionades, ni modifiqueu una migracio ja aplicada.
 ## CQRS i handlers: que canvia i que no
 
 CQRS significa *Command Query Responsibility Segregation*: separar la
-responsabilitat d'escriure de la de llegir. No es una peculiaritat de Java:
-a .NET i Python tampoc no exigeix un mediator, dues bases de dades ni
-event sourcing. Un mediator es una peca opcional que rep una peticio i
-localitza el handler que l'ha de resoldre.
-
-Al Python actual, `chat/application/dto.py` declara dataclasses de commands
-i queries; diversos commands tenen un metode `validate()`.
-`chat/application/handlers.py` conte handlers que deleguen als casos d'us.
-A ETRTO, `CreatePassengerTyreCommandHandler` implementa un contracte
-`ICommandHandler` del core i retorna `ErrorOr<PassengerCarTyre>`.
-Aquests son exemples dels projectes, no obligacions dels llenguatges.
+responsabilitat d'escriure de la de llegir. No exigeix un mediator, dues
+bases de dades ni event sourcing. Un mediator es una peca opcional que rep
+una peticio i localitza el handler que l'ha de resoldre.
 
 Amb una metodologia estable de commands, queries i handlers, un mediator
 aporta una entrada uniforme (`send(command)`) i un lloc comu on aplicar
 politiques. La indireccio no es necessariament un desavantatge: es un
 intercanvi entre navegacio explicita i encapsulacio del dispatch.
-Spring no impedeix aquest model. La decisio de no afegir-ne un encara
-no vol dir que sigui incompatible amb Java ni inferior a serveis directes.
-Sobretot, no es pot eliminar aquesta peca sense preservar les garanties
-transversals que ens interessen, com transaccions i auditoria.
+El boilerplate fa servir PipelinR (`net.sizovs:pipelinr`), una llibreria
+Java lleugera que ofereix command handlers i middleware i funciona amb
+Spring. Les queries tambe s'envien com commands amb un resultat tipat.
+No hem creat un dispatcher propi. El middleware de PipelinR entra al
+`RequestPipeline` existent per conservar validacio i logging durant la
+migracio dels altres serveis. Les transaccions segueixen dins del handler,
+delimitades per `UnitOfWork`.
 
-El Java actual encara segueix aquesta forma:
-
-```text
-Controller -> servei -> RequestPipeline -> lambda del cas d'us
-```
-
-La lambda es una funcio que es passa al pipeline per executar-la despres
-dels behaviors. No hi ha descoberta automatica de handlers.
-
-Una alternativa mes simple sobre Spring, encara no aplicada, seria:
+El flux de Chat ara es:
 
 ```text
-Controller o consumidor -> bean del cas d'us -> repositori
-                           ^
-                           validacio i transaccio gestionades per Spring
+Controller -> PipelinR Pipeline -> middleware Core -> handler -> ports
 ```
 
-Un *bean* es un objecte creat i gestionat pel contenidor de dependencies
-de Spring. El controlador rep el cas d'us al constructor: no necessita
-resoldre'l per nom ni cridar un `send()` generic. Es poden tenir classes
-separades per command/query, serveis de lectura i escriptura, o metodes
-ben delimitats. La granularitat es una decisio del projecte.
-No cal crear un handler que nomes delega a un altre servei si no aporta
-una responsabilitat real. Les queries tambe poden necessitar validacio
-de filtres, paginacio i autoritzacio.
+Spring injecta els handlers registrats i PipelinR resol el handler del
+tipus de command/query. El mediator nomes coordina el dispatch; la regla
+de negoci continua dins del handler i del domini. No s'ha convertit en un
+servei que contingui tota la logica de Chat.
 
 ## Validacions: entrada, cas d'us, domini i base de dades
 
@@ -154,16 +192,36 @@ el mecanisme que la invoca. Cal distingir quatre nivells:
 | Domini | Nom de lead valid o etapa admesa | L'entitat o value object impedeix operacions de negoci invalides. |
 | SQL | Clau unica o referencia inexistent | Constraints de la base de dades garanteixen integritat, incloses peticions concurrents. |
 
-A ETRTO, `CreatePassengerTyresCommandValidator` hereta
-`AbstractValidator<CreatePassengerTyreCommand>` de FluentValidation.
-Expressa regles amb `RuleFor`. A Python, el command de creacio de conversa
-te un `validate()` que crida el value object del titol.
-A Java, `ChatService.Create` te `@NotBlank` i `@Size(max = 100)`;
-actualment `ValidationBehavior` crida explicitament `Validator.validate`.
+`CreateConversationCommand` utilitza `@RequiredText`, que combina
+`@NotBlank` i `@Size(max = 100)`;
+`ValidationBehavior` crida `Validator.validate` dins del middleware del mediator.
+Els commands de Chat i Leads validen els camps d'entrada i els limits de
+correlacio. Saga i Analytics validen tambe el sobre d'event imbricat amb
+`@Valid`, abans de processar-lo. El domini manté les seves propies regles:
+per exemple, una conversa rebutja missatges buits o de mes de 500 caracters.
+Els titols, resums i missatges conserven els espais dels extrems tant a
+la conversa com als events. Els titols i missatges formats nomes per espais
+continuen sent invalids, i els limits de longitud inclouen aquests espais.
 
 Jakarta Bean Validation es el contracte de validacio; Hibernate Validator
 es la implementacio habitual del starter de Spring Boot. Malgrat el nom,
 Hibernate Validator i Hibernate ORM resolen problemes diferents.
+
+### Events de domini a Chat
+
+Quan canvia una conversa, l'agregat crea un event tipat, per exemple
+`ConversationCreated`, amb identificador i instant propis. Restaurar una
+conversa des de la base de dades no genera cap event nou. Cada tipus d'event
+te el seu fitxer i les dades necessaries per descriure el canvi; una llista
+de missatges dins d'un event es una copia immutable.
+
+El handler del command desa l'agregat i envia els seus events mitjancant
+una notificacio de PipelinR. La notificacio afegeix la correlacio sense
+introduir dependències del mediator ni de HTTP al domini. El handler de
+notificacio tradueix l'event al format existent del broker i el desa a
+l'outbox dins de la mateixa transaccio. Si falla, es desfan els canvis;
+els events pendents nomes s'eliminen de l'agregat un cop confirmat el commit.
+L'event de domini representa el fet; l'outbox en gestiona la publicacio.
 
 Exemple conceptual, no una descripcio dels DTO actuals:
 
@@ -213,9 +271,11 @@ Spring no garanteix per si sol l'ordre de negoci que volem. Amb
 `@Transactional`, el rollback per defecte s'aplica a excepcions no
 comprovades i `Error`, no a qualsevol resultat d'error retornat.
 Retornar un `Either.left(...)` despres d'haver modificat dades no provoca
-automaticament un rollback: cal delimitar el cas d'us correctament.
+automaticament un rollback. Per a aquests casos, `UnitOfWork.executeResult`
+marca la transaccio per a rollback quan rep un `Left`; Chat l'utilitza
+per als commands. `execute` conserva el comportament anterior.
 
-## Configuracions EF Core i mapatge JPA
+## Mapatge JPA
 
 JPA son les sigles historiques de *Java Persistence API*; actualment el
 nom es Jakarta Persistence. API significa *Application Programming
@@ -225,25 +285,9 @@ Hibernate ORM implementa aquest contracte i Spring Data JPA facilita els
 repositoris. ORM significa *Object-Relational Mapping*: mapatge
 entre objectes i dades relacionals.
 
-A ETRTO, `PassengerCarTyreConfiguration` implementa
-`IEntityTypeConfiguration<PassengerCarTyre>` i configura taula, columnes,
-conversions, relacions, indexs, auditoria i filtre de soft delete.
-A Java, Chat i Leads separen els models de domini de les entitats JPA.
+Chat i Leads separen els models de domini de les entitats JPA.
 Un adaptador generic compartit i els mappers de persistencia connecten
 aquests models amb Spring Data.
-
-| Configuracio habitual a EF Core | Equivalent possible a JPA/Hibernate |
-|---|---|
-| `ToTable` | `@Table` |
-| `HasKey` | `@Id`; claus compostes amb `@EmbeddedId` o `@IdClass` |
-| `Property`, `IsRequired`, `HasMaxLength` | `@Column`, `nullable`, `length` |
-| `HasColumnType("decimal(...)")` | `@Column(precision = ..., scale = ...)` i tipus Java adequat |
-| `HasConversion` | `AttributeConverter` i `@Convert` |
-| Value object amb diversos camps | `@Embeddable` i `@Embedded` |
-| `HasOne`, `WithMany`, `HasForeignKey` | `@ManyToOne`, `@OneToMany`, `@JoinColumn`, etc. |
-| `HasIndex` | `@Table(indexes = ...)` i la migracio SQL |
-| Token de concurrencia | `@Version`; no implica el mateix tipus SQL que `rowversion` |
-| Query filter de soft delete | Funcions de Hibernate o filtres explicits; no es una equivalencia automatica de JPA |
 
 `@Column(length = 255)` descriu capacitat de persistencia: no substitueix
 `@Size(max = 100)`, que valida una regla d'entrada. La columna pot admetre
@@ -255,18 +299,16 @@ indexs i constraints; no substitueix una prova de migracio.
 Les anotacions no son l'unica alternativa: JPA permet mapatge extern XML.
 Separar entitats de persistencia i domini amb un mapper afegeix classes,
 pero evita que les regles del negoci depenguin de JPA. Chat ho fa per
-mantenir el domini independent; Leads encara no s'ha migrat.
+mantenir el domini independent; Leads segueix el mateix criteri.
 
 Les notes i missatges actuals utilitzen `@ElementCollection` i taules
 auxiliars, no entitats amb identitat propia. `@Version` aporta control
-optimista de concurrencia. No hem portat automaticament l'auditoria,
-soft delete ni els value objects fortament tipats d'ETRTO a totes les
-entitats Java.
+optimista de concurrencia. L'auditoria i el soft delete encara no estan
+implementats de manera general.
 
-## DbContext, Unit of Work i consultes
+## Context de persistencia, Unit of Work i consultes
 
-El concepte mes proxim al context de persistencia d'EF es el
-`EntityManager` de JPA. Gestiona entitats i el seguiment de canvis dins
+L'`EntityManager` de JPA gestiona entitats i el seguiment de canvis dins
 del seu context. Hibernate pot detectar canvis en entitats gestionades
 i enviar SQL en fer *flush*, abans d'una consulta quan cal o al commit.
 `save()` no significa necessàriament que s'hagi confirmat la transaccio;
@@ -285,18 +327,7 @@ Aquestes opcions no impliquen que tots els endpoints ja les exposin.
 
 Centralitzar no vol dir que el cas d'us no pugui indicar quines entitats
 afegeix, modifica o elimina. Vol dir que no ha de decidir quan fer commit,
-ni construir manualment l'auditoria, ni recordar-se de cridar un
-`SaveChanges` comu a cada handler.
-
-A ETRTO, `TransactionBehaviour` obre la transaccio, executa el handler,
-crida `IUnitOfWork.SaveChangesAsync` i finalment confirma la transaccio.
-`ApplicationDbContext.SaveChangesAsync` es el punt que executa la
-logica comuna d'auditoria i recull els events. La implementacio
-`ApplicationDbContext.Auditing.cs` analitza canvis i crea entrades
-`AuditTrail` amb propietat i valors antic/nou, a mes d'actualitzar metadades
-i soft delete. No es simplement un log de peticions.
-
-El requisit Java es conservar aquesta garantia, no copiar les crides:
+ni construir manualment l'auditoria a cada handler. El requisit es:
 
 ```text
 Limit transaccional comu del command
@@ -306,8 +337,7 @@ Limit transaccional comu del command
 ```
 
 `repository.save(entity)` de Spring Data registra/persisteix o fusiona una
-entitat; no equival al `SaveChangesAsync` global d'EF.
-Dins d'una transaccio exterior participa en aquella transaccio, pero
+entitat. Dins d'una transaccio exterior participa en aquella transaccio, pero
 sense aquell limit exterior pot acabar confirmant una transaccio propia.
 Per tant, un exemple amb `save()` sol no demostra la garantia requerida.
 Tampoc no es correcte dir que tot SQL sempre espera al final: Hibernate
@@ -330,8 +360,7 @@ Cal distingir dues capacitats de llibreria:
 - **Hibernate Envers:** historial de revisions d'entitats auditades.
   Es un candidat per evitar reconstruir el seguiment de canvis, pero
   cal comprovar col·leccions, eliminacions, actor i correlacio. No
-  produeix automaticament el mateix model de canvis consolidats per
-  agregat que l'AuditTrail d'ETRTO.
+  produeix automaticament un model de canvis consolidats per agregat.
 
 L'actor d'una operacio HTTP pot venir de la identitat autenticada; una
 operacio de Saga necessita un actor de sistema i context de correlacio
@@ -362,15 +391,14 @@ El projecte separa el contracte que veu el domini de la tecnologia de
 persistencia. `QueryableAggregateRepository<A, ID>` ofereix lectura,
 specifications i paginacio; `WriteAggregateRepository` ofereix escriptura.
 `AggregateRepository` combina els dos contractes. Treballen amb agregats
-i IDs tipats (`Lead`/`LeadId`), sense importar Spring. Chat te un port
-especific de lectura basica i escriptura; Leads usa `AggregateRepository`.
+i IDs tipats (`Lead`/`LeadId`), sense importar Spring. Chat i Leads usen
+`AggregateRepository`.
 
 `JpaEntityRepository<T, ID>` esta a `core.persistence` i esten
-`JpaRepository<T, ID>` i `JpaSpecificationExecutor<T>`; Chat el fa servir
-amb la seva interficie JPA. Leads registra directament un
-`SimpleJpaRepository<LeadEntity, String>` i el connecta a
-`JpaAggregateRepositoryAdapter` i `LeadPersistenceMapper`, sense una
-interficie JPA especifica de Leads. `JpaQuerySpecifications` tradueix els
+`JpaRepository<T, ID>` i `JpaSpecificationExecutor<T>`. Chat i Leads registren un
+`SimpleJpaRepository` per a la seva entitat de persistencia i el connecten a
+`JpaAggregateRepositoryAdapter` amb el mapper corresponent, sense una
+interficie JPA especifica per agregat. `JpaQuerySpecifications` tradueix els
 criteris; el mapper declara els camps i associacions permesos.
 
 Aquesta separacio evita que Spring Data, `Specification` i les claus de
@@ -380,9 +408,8 @@ amb value objects tipats.
 
 ### Filtres i altres carpetes per agregat
 
-L'estructura que mostres d'ETRTO (`Entities/Announcements/Filters`,
-`Specifications`, `Validators` i `ValueObjects`) es pot traslladar a Java
-com a paquets sota l'agregat propietari. Per exemple:
+Les responsabilitats es poden organitzar en paquets sota l'agregat
+propietari. Per exemple:
 
 ```text
 domain/conversation/
@@ -423,33 +450,38 @@ normalment son `create(...)` i `restore(...)` a la mateixa root; una carpeta
 `factory` nomes te sentit quan construir l'agregat es prou complex per
 necessitar una classe dedicada.
 
-Aixo conserva l'organitzacio per entitat del teu exemple d'ETRTO, pero
-adapta les responsabilitats a Java: `JpaEntityRepository` i les
+Aquesta organitzacio separa les responsabilitats: `JpaEntityRepository` i les
 specifications JPA queden a infraestructura, no al domini. Les carpetes
 ampliades de Chat i Leads son esquelet; no impliquen que filtres de Chat,
 auditoria o soft delete ja estiguin implementats.
 
-Comparant funcionalitats verificades del repositori d'ETRTO:
+Capacitats del repositori:
 
 | Capacitat | Spring Data JPA / Java actual |
 |---|---|
 | Recuperar, llistar, desar i eliminar agregats | Port generic `AggregateRepository`; no exposa operacions especificament JPA. |
 | Persistir i consultar entitats | Chat i Leads configuren `SimpleJpaRepository` de Spring Data amb l'adaptador generic. |
 | Filtres composables de Leads | `QuerySpecification<Lead>` admet text, IDs, `and`/`or` i associacions directes permeses; `JpaQuerySpecifications` tradueix a JPA. |
-| Paginacio i ordenacio | `findPage` pagina des de zero amb ordenacio per ID; encara no ofereix ordenacio configurable. |
-| Includes | Associacions directes permeses al mapper; no una copia del sistema complet d'ETRTO. |
+| Paginacio i ordenacio | `findPage` pagina des de zero i ordena per ID o per un camp permes pel mapper, amb ID com a desempat. |
+| Includes | Associacions directes permeses al mapper. |
 | Projeccions | `projectFirst`, `projectSingle`, `projectList` i `projectPage` seleccionen camps basics amb Spring Data. |
 | Upsert i unicitat | `upsert` comparteix la semantica de `save`; la verificacio d'unicitat no esta implementada. |
 | Auditoria i soft delete | Pendents a Java; el CRUD generic no els aporta per si sol. |
 
-### Projeccions de lectura: `ProjectTo` i l'equivalent Java
+Chat conserva `GET /conversations` per obtenir la llista completa. Per a una
+pagina, `GET /conversations/page?page=0&size=20&sort=title&direction=desc`
+retorna `items`, `total`, `page` i `size`. La mida maxima es 100; els camps
+d'ordenacio admesos son `id` i `title`. La consulta de la llista completa pot
+consumir molta memoria: per a exportacions grans caldra streaming, que encara
+no esta implementat.
 
-ETRTO exposa `ProjectToFirstOrDefaultAsync`, `ProjectToListAsync` i
-`ProjectToPageAsync` al repositori de lectura. La consulta de llista i la
-paginada projecten amb Mapster; la implementacio actual de
-`ProjectToFirstOrDefaultAsync`, en canvi, carrega el resultat i despres crida
-`Adapt<TResult>()`. Per tant, el nom `ProjectTo` no garanteix per si sol que
-totes les variants seleccionin nomes columnes del DTO a SQL.
+Com a exemple intern, `QuerySpecification.<Conversation>containsIgnoreCase(
+"title", "hola")` es pot passar al repositori i es tradueix a una
+`Specification` de Spring Data JPA. El camp `title` es declara explicitament
+al mapper. Encara no s'exposa cap filtre de Chat a l'API; el traductor propi
+es parcial.
+
+### Projeccions de lectura
 
 El port generic exposa projeccions SQL a partir de la mateixa specification:
 
@@ -469,18 +501,13 @@ no admeten `include`: les associacions i projeccions imbricades no estan
 implementades. Es rebutgen explicitament, no s'ignoren.
 
 MapStruct mapeja objectes en memoria despres de recuperar-los.
-No tradueix un mapper a SQL com una projeccio de consulta:
-afegir-lo no implementa per si sol els `ProjectTo...` d'ETRTO.
+No tradueix un mapper a SQL com una projeccio de consulta.
 Si falta una operacio compartida, es pot afegir al repositori generic sense
 duplicar-la per entitat, comprovant-ne la semantica i les transaccions.
 
-## Evolucio d'esquema: Code First no es auto-update
+## Evolucio d'esquema
 
-En un flux habitual d'EF Core, canviem el model, generem una migracio
-amb `dotnet ef migrations add`, revisem el resultat i l'apliquem.
-Al Python de Chat hi ha infraestructura de SQLAlchemy i Alembic;
-son eines diferents, no funcionalitats del llenguatge Python.
-Al Java actual, Flyway executa SQL versionat: no dedueix automaticament
+Flyway executa SQL versionat: no dedueix automaticament
 les diferencies de les anotacions JPA.
 
 Per exemple, afegir un camp a una entitat existent requereix decidir
@@ -498,16 +525,12 @@ de migracions: comparteixen paraula, no responsabilitat.
 Cada servei es propietari del seu esquema. El core comparteix nomes
 les migracions comunes, com l'outbox. Una mateixa instancia SQL Server
 pot allotjar bases diferents sense compartir les seves taules.
-La configuracio Compose ordinaria aixeca una instancia propia; la prova
-amb la instancia d'ETRTO va usar bases separades. No es pot assumir que
-arrencar el Compose ordinari reutilitzi aquella instancia.
+La configuracio Compose ordinaria aixeca una instancia propia.
 
-## Jackson, Mapster i MapStruct
+## Jackson i MapStruct
 
-Jackson converteix JSON en objectes i objectes en JSON. Es mes proper
-a System.Text.Json o Newtonsoft.Json que a Mapster.
-Mapster transforma un objecte en un altre; MapStruct es una alternativa
-Java que genera aquests mapatges en compilacio.
+Jackson converteix JSON en objectes i objectes en JSON. MapStruct
+genera mapatges entre objectes en compilacio.
 
 ```text
 JSON -> Jackson -> DTO HTTP -> mapatge -> command / cas d'us
@@ -535,16 +558,16 @@ explicitament; oblidar-ne un no sempre produia un error de compilacio.
 ### Ara: MapStruct amb configuracio comuna
 
 S'utilitza MapStruct als mapatges HTTP de Chat i Leads, i del DTO de
-creacio de Chat al seu command. La creacio de l'agregat de domini es
+creacio de Chat a `CreateConversationCommand`. La creacio de l'agregat de domini es
 mante al cas d'us per conservar constructors i regles del domini.
 
 ```java
 @Mapper(config = MappingConfig.class)
 public interface ConversationMapper {
-    ChatService.Create toCommand(CreateRequest request);
+    CreateConversationCommand toCommand(CreateRequest request);
 
     @Mapping(target = "conversationId", source = "id")
-    ChatController.ConversationResponse toResponse(Conversation conversation);
+    ConversationResponse toResponse(Conversation conversation);
 }
 ```
 
@@ -578,19 +601,16 @@ Els tests HTTP de Chat i Leads comproven IDs, missatges, notes i etapa;
 el test de creacio de Chat tambe verifica que es conserva la correlacio.
 No es modifiquen les transaccions ni l'auditoria amb aquest canvi.
 
-## ErrorOr, resultats de negoci i errors HTTP
+## Resultats de negoci i errors HTTP
 
 Son dues responsabilitats diferents:
 
 1. **Resultat del cas d'us:** exit amb valor o error esperable del negoci.
 2. **Contracte HTTP:** quin estat, capçaleres i JSON rep el client.
 
-`ErrorOr<T>` resol la primera, no defineix per si sol tot el protocol
-HTTP. A Java, la llibreria Vavr ja aporta
-`Either<List<AppError>, T>`: `Right` conte el valor i `Left` els errors.
-No cal crear una altra implementacio casolana d'ErrorOr. Tampoc no
-afirmem que Vavr sigui millor en abstracte: conserva la idea amb una
-llibreria que ja tenim.
+La llibreria Vavr aporta `Either<List<AppError>, T>` per a la primera:
+`Right` conte el valor i `Left` els errors. El contracte HTTP es defineix
+separadament.
 
 Un error de negoci esperable pot ser un lead inexistent o una operacio
 no permesa pel seu estat. Una caiguda de SQL Server o un error de
@@ -638,25 +658,24 @@ L'estat HTTP no substitueix el codi de negoci i no totes les
 del client. Els errors dels filtres de seguretat i els dels consumidors
 de brokers tampoc no queden coberts automaticament pel controller advice.
 
-**Estat real:** `LeadService.find` usa Vavr i `ApiResults`; aquest
-adaptador nomes exposa la descripcio del primer error.
-`ApiExceptionHandler` tracta violacions de constraints, i hi ha
-handlers locals i `ResponseStatusException` en altres camins.
-Encara no tenim `ProblemDetail` unificat, ni documentacio Swagger i
-proves completes d'aquest contracte. La proposta no es una funcionalitat
-ja desplegada.
+**Estat real:** Chat, Leads i Analytics adapten errors tipats amb el mateix
+`ApiResults`; `ApiExceptionHandler` centralitza el format de les excepcions
+de validacio. Es conserva el JSON actual de Chat i s'esten el mateix format
+estructurat als altres serveis. Encara no s'ha migrat a `ProblemDetail` de
+RFC 9457 ni s'ha completat la documentacio Swagger de tots els errors; aixo
+seria un canvi separat de contracte.
 
 ## Configuracio, encapsulacio i verificacio
 
-| Responsabilitat | .NET / Python | Java actual o alternativa |
-|---|---|---|
-| Composicio de dependencies | Registres DI / factories | Constructors i beans de Spring; `@Configuration` i `@Bean` quan cal configuracio explicita |
-| Abast dels objectes | Scoped, transient, singleton / contenidors propis | Beans singleton per defecte; no han de guardar estat mutable d'una peticio |
-| Configuracio d'entorn | appsettings, variables / settings | `application.yml` i variables d'entorn |
-| Configuracio tipada | Options / models de settings | `@ConfigurationProperties` es una opcio, no una migracio completa ja feta |
-| Documentacio de les API | Swagger / OpenAPI de FastAPI | springdoc a `/docs` i especificacio a `/v3/api-docs` |
-| Proves manuals | Fitxers `.http` | `Requests/chat.http`, `leads.http`, `analytics.http` i `saga.http` |
-| Proves automatitzades | Tests de cada plataforma | Spring Boot Test, H2 i simulacions; cal validar també SQL Server i brokers reals |
+| Responsabilitat | Java actual o alternativa |
+|---|---|
+| Composicio de dependencies | Constructors i beans de Spring; `@Configuration` i `@Bean` quan cal configuracio explicita |
+| Abast dels objectes | Beans singleton per defecte; no han de guardar estat mutable d'una peticio |
+| Configuracio d'entorn | `application.yml` i variables d'entorn |
+| Configuracio tipada | `@ConfigurationProperties` es una opcio, no una migracio completa ja feta |
+| Documentacio de les API | springdoc a `/docs` i especificacio a `/v3/api-docs` |
+| Proves manuals | `Requests/chat.http`, `leads.http`, `analytics.http` i `saga.http` |
+| Proves automatitzades | Spring Boot Test, H2 i simulacions; cal validar també SQL Server i brokers reals |
 
 El core conte integracions comunes de persistencia, outbox, contractes
 i presentacio. No ha de contenir regles particulars de converses o
@@ -671,58 +690,48 @@ Les proves d'un canvi transversal han de comprovar tant HTTP com
 consumidors, validacio, rollback i contracte d'errors. Les proves de
 migracions han de cobrir una base nova i l'evolucio d'una base existent.
 
-## Fonts i mapa de lectura comparativa
+## Fonts i mapa de lectura
 
-Els noms concrets d'ETRTO i Python citats mes amunt provenen d'aquests
-fitxers; no d'una equivalencia assumida entre frameworks:
-
-- [Validator FluentValidation d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Application/PassengerTyres/Commands/CreatePassengerTyres/CreatePassengerTyreCommandValidator.cs).
-- [Handler i ErrorOr d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Application/PassengerTyres/Commands/CreatePassengerTyres/CreatePassengerTyreCommandHandler.cs).
-- [Configuracio EF d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Persistence/Configurations/PassengerCarTyreConfiguration.cs).
-- [Behavior transaccional d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Application/Abstraction/Behaviors/TransactionBehaviour.cs).
-- [Orquestracio de SaveChanges d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Persistence/Data/ApplicationDbContext.cs).
-- [Auditoria de canvis d'ETRTO](../../Phyton/projects/etrto-portal-server/src/ETRTO.Persistence/Data/ApplicationDbContext.Auditing.cs).
-- [Commands, queries i validacio de Python](../../Phyton/projects/optimalleads/chat/application/dto.py).
-- [Handlers de Python](../../Phyton/projects/optimalleads/chat/application/handlers.py).
 - [Agregat de domini de Chat](../chat/src/main/java/com/optimalleads/chat/domain/conversation/Conversation.java).
 - [Entitat JPA de Chat](../chat/src/main/java/com/optimalleads/chat/infrastructure/persistence/conversation/entity/ConversationEntity.java).
 - [Adaptador generic JPA](../core/src/main/java/com/optimalleads/core/persistence/JpaAggregateRepositoryAdapter.java).
 - [Migracio Flyway de Chat](../chat/src/main/resources/db/migration/chat/V2__create_conversations.sql).
-- [Pipeline Java actual](../core/src/main/java/com/optimalleads/core/application/RequestPipeline.java).
+- [Mediator PipelinR del Core](../core/src/main/java/com/optimalleads/core/application/mediator/PipelinrConfiguration.java).
+- [Middleware que reusa els behaviors](../core/src/main/java/com/optimalleads/core/application/mediator/RequestPipelineMiddleware.java).
+- [Handler de creacio de conversa](../chat/src/main/java/com/optimalleads/chat/application/command/conversation/CreateConversationHandler.java).
+- [Pipeline de behaviors existent](../core/src/main/java/com/optimalleads/core/application/RequestPipeline.java).
 - [Adaptador HTTP de resultats actual](../core/src/main/java/com/optimalleads/core/presentation/http/ApiResults.java).
 - [Documentacio oficial de Problem Details de Spring](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html).
 
-Els enllaços a Python i ETRTO pressuposen les carpetes germanes del
-workspace local; no son dependencies de compilacio del projecte Java.
-Les guies de Java i Spring i d'arquitectura completen aquesta lectura;
-cap llista d'equivalencies certifica per si sola la paritat funcional.
+Les guies de Java i Spring i d'arquitectura completen aquesta lectura.
 
 ## Llegir un cas d'us
 
 Seguiu la creacio de conversa en aquest ordre:
 
 1. `chat/.../ChatController.java`: rep la peticio JSON de
-   `POST /conversations` i crea el command.
-2. `chat/.../application/service/ChatService.java`: envia el command al `RequestPipeline` del
-   core. El pipeline registra i valida la peticio abans d'obrir la unitat
-   de treball. Les operacions de negoci de Chat i Leads, la ingesta i
-   consulta d'Analytics, i el processament d'events de Saga passen per la
-   mateixa cadena; cada comanda manté la seva transaccio local.
-3. `chat/domain/conversation/Conversation.java`: representa l'agregat i les seves regles,
+   `POST /conversations`, crea el command i l'envia a PipelinR.
+2. `core/.../PipelinrConfiguration.java` registra handlers i middleware.
+   `RequestPipelineMiddleware` reusa logging i validacio abans de cridar
+   el handler; aquest obre la unitat de treball local.
+3. Leads i Analytics tambe envien commands i queries a PipelinR directament
+   des dels seus controladors. Saga fa el mateix amb els events que rep dels
+   brokers. Tots comparteixen els behaviors de validacio i logging del Core.
+4. `chat/domain/conversation/Conversation.java`: representa l'agregat i les seves regles,
    sense dependre de JPA. `Conversation.create(...)` crea un agregat nou;
    `Conversation.restore(...)` rehidrata un que ja existeix a la base de
    dades. El constructor es privat per obligar a escollir explicitament un
    d'aquests dos cicles de vida.
-4. `core/application/port/AggregateRepository.java` defineix el port generic;
+5. `core/application/port/AggregateRepository.java` defineix el port generic;
    l'adaptador generic i el mapper el connecten a `ConversationEntity` i Spring Data JPA.
-5. `core/.../Outbox.java`: desa l'event a la mateixa transaccio.
-6. `chat/.../OutboxScheduler.java` i `KafkaOutboxPublisher.java`: publiquen
+6. `core/.../Outbox.java`: desa l'event a la mateixa transaccio.
+7. `chat/.../OutboxScheduler.java` i `KafkaOutboxPublisher.java`: publiquen
    els events pendents a Kafka.
-7. `saga/.../infrastructure/messaging/consumer/SagaConsumers.java` i
-   `saga/.../application/service/SagaOrchestrator.java`: reben l'event i
-   coordinen la resta del flux mitjançant `RestSagaGateway`.
-8. `analytics/.../AnalyticsService.java`: actualitza les projeccions i
-   registra els identificadors ja processats.
+8. `saga/.../infrastructure/messaging/consumer/SagaConsumers.java` envia
+   l'event al `HandleSagaEventHandler`, que coordina la resta del flux
+   mitjançant `RestSagaGateway`.
+9. `analytics/.../IngestAnalyticsEventHandler.java` actualitza les
+   projeccions i registra els identificadors ja processats.
 
 Les carpetes `...` de l'exemple corresponen al paquet Java
 `com/optimalleads` dins de `src/main/java`.
@@ -754,8 +763,7 @@ el prefix `Lead from conversation: `, de 24 caracters: per conservar el
 titol sencer, Java permet fins a 124 caracters en aquest nom generat.
 Els noms introduits manualment continuen limitats a 100 caracters. En
 editar un lead generat es pot conservar el nom llarg original, pero un
-nom nou torna a estar limitat a 100. Aquesta es una diferencia
-intencionada respecte del comportament actual de Python.
+nom nou torna a estar limitat a 100.
 
 Per veure les rutes disponibles i els seus models, visiteu `/docs` al port
 de cada API. L'especificacio JSON es a `/v3/api-docs`. Swagger UI permet
@@ -792,9 +800,9 @@ el procediment d'administracio del servei corresponent.
 Un **broker** es un servei que transporta missatges. Kafka els organitza
 en topics i particions; un grup de consumidors manté la seva posicio de
 lectura. RabbitMQ els distribueix mitjançant exchanges i cues. En aquest
-projecte Chat publica a Kafka i Leads publica a RabbitMQ; Saga escolta
-tots dos. Son contenidors Java independents dels de Python, encara que
-es facin servir els mateixos productes.
+projecte Chat publica per defecte a Kafka i Leads a RabbitMQ; Saga escolta
+tots dos. Chat tambe permet seleccionar RabbitMQ, Azure Service Bus o
+memoria, pero Saga encara no s'adapta automaticament a aquesta seleccio.
 
 Cada missatge te un identificador d'event, el nom de l'event, l'ID de
 l'agregat afectat, un `correlation_id` per relacionar operacions i un
@@ -806,6 +814,13 @@ publicador el transmet posteriorment i el marca com a publicat. Si
 el proces cau entre publicar i marcar, el mateix event pot arribar mes
 d'un cop. Per aixo Analytics recorda els IDs ja processats i la creacio
 de lead a partir d'una conversa es repetible.
+
+Els endpoints operatius `/outbox` i `/outbox/flush` de Chat i Leads tenen
+un controlador compartit separat dels controladors de negoci. El controlador
+crida `OutboxService`, que utilitza el port `OutboxOperations`; l'adaptador
+JPA consulta els events pendents i invoca el dispatcher. Analytics conserva
+les seves respostes de compatibilitat per a aquestes rutes, pero no publica
+events ni disposa d'una outbox propia.
 
 Els camps temporals de l'outbox són `Instant`, que representa un moment
 global. A SQL Server s'emmagatzemen a `datetime2(6)` com a UTC: l'anotacio
@@ -829,8 +844,9 @@ una operacio completada.
 
 ## Limitacions importants
 
-- La paritat funcional amb Python i ETRTO encara no esta certificada.
-- Els tests amb H2 no proven SQL Server, Kafka o RabbitMQ reals.
+- Les proves optatives de Chat executen Kafka i RabbitMQ en contenidors
+  temporals. SQL Server i Azure Service Bus reals encara no estan verificats
+  per aquestes proves.
 - L'outbox pot tornar a publicar un event despres d'una fallada; els
   consumidors han de ser idempotents.
 - La sincronitzacio del dispatcher es local al proces, no distribuida.

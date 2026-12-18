@@ -98,20 +98,22 @@ No modifiqueu una migracio ja aplicada; afegiu-ne una de nova.
 
 CQRS separa peticions d'escriptura (*commands*) i de lectura (*queries*).
 El core conte `Request<R>` i els contractes especialitzats `Command<R>`
-i `Query<R>`: `R` indica el tipus de resultat. `RequestPipeline` encadena
-els beans `PipelineBehavior` en l'ordre indicat per `@Order`. Primer
-`LoggingBehavior` registra el tipus i el temps sense registrar les dades;
-despres `ValidationBehavior` comprova les anotacions Jakarta i atura la
-cadena si hi ha errors. Finalment s'executa el handler proporcionat.
+i `Query<R>`: `R` indica el tipus de resultat. PipelinR resol el
+`Command.Handler` per a cada request; les queries tambe son requests amb
+resultat tipat. La configuracio Spring registra handlers i middleware.
+`RequestPipelineMiddleware` connecta el middleware PipelinR als behaviors
+existents: primer `LoggingBehavior` registra tipus i durada sense dades;
+despres `ValidationBehavior` comprova anotacions Jakarta i atura la cadena
+si hi ha errors.
 
-Els casos d'us de negoci dels quatre serveis passen per aquest pipeline:
-Chat i Leads l'envien tant per comandes com per consultes, Analytics per
-ingesta i lectura de projeccions, i Saga per processar events. Cada comanda
-manté el seu `UnitOfWork` local; el pipeline no crea una transaccio
-distribuida al voltant de les trucades entre serveis. Les regles del nom
-del lead continuen al domini. No es un mediator que descobreixi handlers
-automaticament: cada cas d'us proporciona el seu handler. Tampoc no
-incorpora encara els behaviors d'autoritzacio ni cache d'ETRTO.
+Chat, Leads i Analytics envien els seus commands i queries a PipelinR; Saga
+hi envia els events rebuts dels brokers. Core nomes conte behaviors
+transversals i generics (`LoggingBehavior` i `ValidationBehavior`), la
+configuracio de PipelinR i el middleware compartit. Els handlers i les regles
+de cada cas d'us continuen dins del microservei corresponent. Cada escriptura
+manté el seu `UnitOfWork` local; ni mediator ni pipeline creen transaccions
+distribuides entre serveis. Els behaviors d'autoritzacio i cache encara no
+estan implementats.
 
 Els filtres d'una consulta d'aplicacio descriuen els criteris que demana el
 caller. Si un filtre es un concepte reutilitzable del negoci, pot tenir un
@@ -123,26 +125,27 @@ representen predicats composables de JPA.
 El mapper declara els camps i associacions permesos; el traductor converteix
 IDs de domini i pot carregar associacions directes amb `include`. Aixi els
 detalls de consultes JPA queden dins de la infraestructura de persistencia.
-No son una copia completa del component `Core.SpecificationEF` d'ETRTO.
 La paginacio generica comenca a zero i ordena per ID. Les projeccions SQL
 admeten records amb atributs basics directes de l'entitat JPA; cache,
 ordenacio configurable, `AsNoTracking`, `TagWith` i includes imbricats
 encara no estan implementats al contracte generic.
 Vegeu la [documentacio oficial de Spring Data JPA 3.5](https://docs.spring.io/spring-data/jpa/reference/3.5/jpa/specifications.html).
 
-## 6. ErrorOr i resultats tipats
+## 6. Resultats tipats
 
-ETRTO utilitza `ErrorOr<T>` de .NET. A Java fem servir `Either<L, R>` de
+Fem servir `Either<L, R>` de
 [Vavr](https://docs.vavr.io/): `Left` representa errors i `Right` un valor.
 El tipus `Either<List<AppError>, T>` del core permet retornar una llista
 d'errors o un resultat. `AppError` distingeix validacio, no trobat,
 conflicte i error inesperat; `ApiResults` a `core.presentation.http`
 converteix aquest resultat a HTTP.
 
-Com a exemple, la lectura d'un lead utilitza aquest mecanisme. No es una
-traduccio automatica ni cobreix encara tots els casos d'us i funcionalitats
-d'ErrorOr. Les excepcions tecniques continuen propagant-se: un problema de
-base de dades no es transforma silenciosament en un resultat d'exit.
+Els commands i queries de Chat, Leads i Analytics retornen resultats tipats.
+La validacio del pipeline crea errors `Left` i no executa el handler; un
+recurs inexistent tambe es representa com un error de domini. `Request`
+exigeix que cada tipus de peticio defineixi que retorna quan la validacio
+falla. Les excepcions tecniques continuen propagant-se: un problema de base
+de dades no es transforma silenciosament en un resultat d'exit.
 
 ## 7. Jackson i MapStruct: dues responsabilitats
 

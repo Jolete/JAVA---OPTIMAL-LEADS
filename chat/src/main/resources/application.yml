@@ -1,6 +1,8 @@
 server:
   port: ${SERVER_PORT:8101}
 spring:
+  config:
+    import: classpath:persistence-${CHAT_PERSISTENCE_PROVIDER:sqlserver}.yml
   datasource:
     url: ${DATABASE_URL}
     username: ${DATABASE_USER}
@@ -18,11 +20,30 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
     producer:
+      acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: ${RABBIT_PORT:5672}
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 optimalleads:
+  outbox:
+    atomic-claim: true
   chat:
     topic: ${CHAT_TOPIC:java-optimalleads-chat}
+  messaging:
+    provider: ${CHAT_MESSAGING_PROVIDER:kafka}
+    queue: ${CHAT_QUEUE:java-optimalleads-chat}
+    service-bus:
+      connection-string: ${AZURE_SERVICE_BUS_CONNECTION_STRING:}
 springdoc:
   swagger-ui:
     path: /docs

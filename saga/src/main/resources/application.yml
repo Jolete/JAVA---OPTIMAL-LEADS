@@ -28,6 +28,7 @@ spring:
     password: ${RABBIT_PASSWORD}
     listener:
       simple:
+        acknowledge-mode: manual
         retry:
           enabled: true
           max-attempts: 3
