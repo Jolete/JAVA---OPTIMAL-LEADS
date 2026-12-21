@@ -36,9 +36,9 @@ boilerplate n'adopta un per mantenir handlers petits i una entrada uniforme
 mentre creixin els casos d'us.
 
 Actualment la persistencia, les transaccions, les migracions i OpenAPI
-utilitzen llibreries. El pipeline de behaviors encara es propi:
-no s'ha substituit pels mecanismes transversals de Spring. Per a futures
-adaptacions, els candidats naturals son validacio de metodes amb
+utilitzen llibreries. PipelinR encadena directament els middleware de
+validacio i logging propis del Core. Per a futures adaptacions, els candidats
+naturals son validacio de metodes amb
 `@Validated` i `@Valid`, transaccions amb `@Transactional` o
 `TransactionTemplate`, i aspectes de Spring AOP per al logging de casos
 d'us. Spring Security i Spring Cache permeten cobrir autoritzacio i cache
@@ -68,8 +68,8 @@ substitueixen la validacio i les transaccions dels consumidors.
 En Chat, el controlador delega la conversio HTTP a `ConversationRequestMapper`
 i envia commands i queries a PipelinR. Cada cas d'us te un handler propi a
 `application/command` o `application/query`; el Core configura handlers i
-middleware des dels beans Spring. El middleware
-`RequestPipelineMiddleware` reusa `ValidationBehavior` i `LoggingBehavior`.
+middleware des dels beans Spring. PipelinR executa directament
+`LoggingBehavior` i `ValidationBehavior`, en aquest ordre.
 Els handlers depenen de ports i `UnitOfWork`, no de HTTP. L'outbox es crida
 a traves del port `EventOutbox`, i la conversa i el seu event comparteixen
 la mateixa transaccio i base de dades. Els handlers de Leads tambe utilitzen
@@ -174,9 +174,8 @@ intercanvi entre navegacio explicita i encapsulacio del dispatch.
 El boilerplate fa servir PipelinR (`net.sizovs:pipelinr`), una llibreria
 Java lleugera que ofereix command handlers i middleware i funciona amb
 Spring. Les queries tambe s'envien com commands amb un resultat tipat.
-No hem creat un dispatcher propi. El middleware de PipelinR entra al
-`RequestPipeline` existent per conservar validacio i logging durant la
-migracio dels altres serveis. Les transaccions segueixen dins del handler,
+No hem creat un dispatcher ni un pipeline propi. PipelinR encadena
+directament el logging i la validacio. Les transaccions segueixen dins del handler,
 delimitades per `UnitOfWork`.
 
 El flux de Chat ara es:
@@ -708,9 +707,9 @@ migracions han de cobrir una base nova i l'evolucio d'una base existent.
 - [Adaptador generic JPA](../core/src/main/java/com/optimalleads/core/persistence/JpaAggregateRepositoryAdapter.java).
 - [Migracio Flyway de Chat](../chat/src/main/resources/db/migration/chat/V2__create_conversations.sql).
 - [Mediator PipelinR del Core](../core/src/main/java/com/optimalleads/core/application/mediator/PipelinrConfiguration.java).
-- [Middleware que reusa els behaviors](../core/src/main/java/com/optimalleads/core/application/mediator/RequestPipelineMiddleware.java).
+- [Middleware de logging](../core/src/main/java/com/optimalleads/core/application/LoggingBehavior.java).
+- [Middleware de validacio](../core/src/main/java/com/optimalleads/core/application/ValidationBehavior.java).
 - [Handler de creacio de conversa](../chat/src/main/java/com/optimalleads/chat/application/command/conversation/CreateConversationHandler.java).
-- [Pipeline de behaviors existent](../core/src/main/java/com/optimalleads/core/application/RequestPipeline.java).
 - [Adaptador HTTP de resultats actual](../core/src/main/java/com/optimalleads/core/presentation/http/ApiResults.java).
 - [Documentacio oficial de Problem Details de Spring](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html).
 
@@ -723,8 +722,8 @@ Seguiu la creacio de conversa en aquest ordre:
 1. `chat/.../ChatController.java`: rep la peticio JSON de
    `POST /conversations`, crea el command i l'envia a PipelinR.
 2. `core/.../PipelinrConfiguration.java` registra handlers i middleware.
-   `RequestPipelineMiddleware` reusa logging i validacio abans de cridar
-   el handler; aquest obre la unitat de treball local.
+   PipelinR executa logging i validacio abans de cridar el handler;
+   aquest obre la unitat de treball local.
 3. Leads i Analytics tambe envien commands i queries a PipelinR directament
    des dels seus controladors. Saga fa el mateix amb els events que rep dels
    brokers. Tots comparteixen els behaviors de validacio i logging del Core.

@@ -102,7 +102,7 @@ Cada modul te `pom.xml`, classe `*Application` i `application.yml`.
 
 | Modul | Fitxers i funcio |
 |---|---|
-| core/application | Commands/queries i behaviors; PipelinR fa dispatch tipat i `RequestPipeline` encadena validacio/logging. |
+| core/application | Commands/queries i middleware de PipelinR per a validacio i logging. |
 | core/domain | `Entity`, `AggregateRoot`, `AggregateRootId` i `DomainEvent`: primitives de domini compartides. |
 | core/application/port | `UnitOfWork`, `EventOutbox`, `OutboxOperations` i els contractes de repositori: transaccions, events, lectura i escriptura sense dependencia de JPA. |
 | core/persistence | `JpaEntityRepository`, `JpaAggregateRepositoryAdapter`, `AggregatePersistenceMapper`, `JpaQuerySpecifications` i `SpringUnitOfWork`: Spring Data, conversio, consultes i transaccions. |

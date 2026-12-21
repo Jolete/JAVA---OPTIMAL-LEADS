@@ -102,17 +102,17 @@ class CoreIntegrationTest {
 
     @Test
     void constrainedRequestsReturnTypedValidationResults() {
-        var invalid = validation.execute(new Request(" "), () -> {
+        var invalid = validation.invoke(new Request(" "), () -> {
             throw new AssertionError("Invalid request reached the handler");
         });
         assertThat(invalid.isLeft()).isTrue();
-        assertThat(validation.execute(new Request("valid"), () -> Either.right("executed")).get())
+        assertThat(validation.invoke(new Request("valid"), () -> Either.right("executed")).get())
                 .isEqualTo("executed");
     }
 
     @Test
     void resultRequestsReturnValidationErrorsWithoutExecutingHandler() {
-        var result = validation.execute(new ResultRequest(" "), () -> {
+        var result = validation.invoke(new ResultRequest(" "), () -> {
             throw new AssertionError("Invalid request reached the handler");
         });
         assertThat(result.isLeft()).isTrue();
@@ -124,13 +124,13 @@ class CoreIntegrationTest {
 
     @Test
     void requiredTextUsesTheConfiguredBoundsAndMessages() {
-        assertThat(validation.execute(new BoundedTextRequest(" "), () -> Either.right("ok")).getLeft())
+        assertThat(validation.invoke(new BoundedTextRequest(" "), () -> Either.right("ok")).getLeft())
                 .extracting(AppError::description).contains("required");
-        assertThat(validation.execute(new BoundedTextRequest("ab"), () -> Either.right("ok")).getLeft())
+        assertThat(validation.invoke(new BoundedTextRequest("ab"), () -> Either.right("ok")).getLeft())
                 .extracting(AppError::description).containsExactly("length");
-        assertThat(validation.execute(new BoundedTextRequest("abcdef"), () -> Either.right("ok")).getLeft())
+        assertThat(validation.invoke(new BoundedTextRequest("abcdef"), () -> Either.right("ok")).getLeft())
                 .extracting(AppError::description).containsExactly("length");
-        assertThat(validation.execute(new BoundedTextRequest("abc"), () -> Either.right("ok")).get()).isEqualTo("ok");
-        assertThat(validation.execute(new BoundedTextRequest("abcde"), () -> Either.right("ok")).get()).isEqualTo("ok");
+        assertThat(validation.invoke(new BoundedTextRequest("abc"), () -> Either.right("ok")).get()).isEqualTo("ok");
+        assertThat(validation.invoke(new BoundedTextRequest("abcde"), () -> Either.right("ok")).get()).isEqualTo("ok");
     }
 }

@@ -101,8 +101,8 @@ El core conte `Request<R>` i els contractes especialitzats `Command<R>`
 i `Query<R>`: `R` indica el tipus de resultat. PipelinR resol el
 `Command.Handler` per a cada request; les queries tambe son requests amb
 resultat tipat. La configuracio Spring registra handlers i middleware.
-`RequestPipelineMiddleware` connecta el middleware PipelinR als behaviors
-existents: primer `LoggingBehavior` registra tipus i durada sense dades;
+PipelinR executa directament els middleware compartits:
+primer `LoggingBehavior` registra tipus i durada sense dades;
 despres `ValidationBehavior` comprova anotacions Jakarta i atura la cadena
 si hi ha errors.
 
